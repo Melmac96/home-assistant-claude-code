@@ -11,6 +11,8 @@
  * my156 (Michael 27 Nov 2026, Q1 B): his NEW Gemini Alfs (master 360 Alf, keyed see-through, 214x120) replace all 10, plus two new
  * ones from his list: reading his files (Read/Grep/Glob) = Reading a Book (m17), looking something up on the internet = Surfing the Web (m18).
  * my159 (Michael 27 Nov 2026, Q3 B): allowance nearly used up (the Fed up mood) now shows his Low Allowance Alf (m19, fuel can and tiny car).
+ * my166 (Michael 28 Nov 2026, 'change any of the other new GIFs ... into their relevant places throughout their apps'): the job Alfs
+ * wNN.webp are now his MOVING Gemini GIFs (same Look C fit, 214x120, loop for ever; opencode/tools/alien-looks/alf_bar_jobs_moving.py).
  * my163 (Michael 27 Nov 2026, Q1 C): the still job Alfs from his list (ALF-WORK-04..26, Look C: Alf and his tools trimmed to fill the box,
  * alf/wNN.webp) show what I am doing, by the 'For' line of each one in his list. Not wired: Listening (no voice messages here yet).
  */
