@@ -1,5 +1,5 @@
 /*
- * my48: haAi batch 4 (user picks AAABA, test page batch4-looks.html, 2026-11-09).
+ * my48: Alf Ai batch 4 (user picks AAABA, test page batch4-looks.html, 2026-11-09).
  *  17 Undo last job (A): button on the finished card (built in batch2.js, text from undoText here)
  *  18 Job queue (A): a strip above the typing box listing what you added while Claude is working
  *  21 Overnight jobs (A): 🌙 Tonight button next to the microphone; saved on the server, started after Sleep as Android has been on 30 min

@@ -59,7 +59,7 @@ import { registerWatchRoutes } from './lib/watch.js';   // my50
 // ── HTTP ─────────────────────────────────────────────────────────────────────
 const app = express();
 const server = createServer(app);
-// haAi (my23): a second, published port for the stand-alone app. Everything on it needs a paired-device key.
+// Alf Ai (my23): a second, published port for the stand-alone app. Everything on it needs a paired-device key.
 const directServer = createServer(app);
 const wss = new WebSocketServer({ noServer: true });
 function onUpgrade(req, socket, head) {
@@ -89,7 +89,7 @@ app.post('/pair', express.json({ limit: '1kb' }), (req, res) => {
 registerWatchRoutes(app, express);   // my50: after the direct-port login gate
 
 // my82: the page files (about 50) were checked again on every open (max-age=0). Now the phone keeps
-// them until the next haAi update: index.html (never kept) points at them under v/<fingerprint of
+// them until the next Alf Ai update: index.html (never kept) points at them under v/<fingerprint of
 // the page files>/, so any change to them gives every file a new address at once.
 function pageFingerprint(dir) {
   const h = createHash('sha1');
@@ -137,10 +137,10 @@ loadActive();
 autoContinue.load();
 notifier.load();
 cleanupUploads();          // drop attachments older than a week
-// my115 (Michael C, 15 Nov): the safety net. One failed background job used to be able to take the whole of haAi
-// down (every chat dropped). Now it is written in the log and haAi keeps running.
-process.on('unhandledRejection', (r) => console.error(`[my115] a background step failed (haAi keeps running): ${r?.stack || r}`));
-process.on('uncaughtException', (e) => console.error(`[my115] unexpected error (haAi keeps running): ${e?.stack || e}`));
+// my115 (Michael C, 15 Nov): the safety net. One failed background job used to be able to take the whole of Alf Ai
+// down (every chat dropped). Now it is written in the log and Alf Ai keeps running.
+process.on('unhandledRejection', (r) => console.error(`[my115] a background step failed (Alf Ai keeps running): ${r?.stack || r}`));
+process.on('uncaughtException', (e) => console.error(`[my115] unexpected error (Alf Ai keeps running): ${e?.stack || e}`));
 // my115: on a normal stop (an install) the 'exit' savers run (the button counts were lost before)
 process.on('SIGTERM', () => { console.log('[my115] stopping (SIGTERM)'); process.exit(0); });
 
@@ -149,22 +149,22 @@ autoContinue.rearmOnBoot();
 extras99.startQuotaKeeper();   // my99: every account's figure kept fresh
 
 // my84 (Michael 2026-11-12): keep the Claude Code mailbox running, so the Claude app's notes are answered
-// even after haAi restarts. The script exits at once if a copy is already running (its own pid file).
+// even after Alf Ai restarts. The script exits at once if a copy is already running (its own pid file).
 const MAILBOX = '/config/opencode/tools/claude_mailbox.py';
 function keepMailbox() {
   if (!existsSync(MAILBOX)) return;
   try {
     const c = spawn('python3', ['-I', MAILBOX], { detached: true, stdio: 'ignore' });
-    c.on('error', (e) => console.log(`mailbox start failed: ${e?.message || e}`));   // my115: async start errors no longer crash haAi
+    c.on('error', (e) => console.log(`mailbox start failed: ${e?.message || e}`));   // my115: async start errors no longer crash Alf Ai
     c.unref();
   } catch (e) { console.log(`mailbox start failed: ${e?.message || e}`); }
 }
 setTimeout(keepMailbox, 20000);
 setInterval(keepMailbox, 5 * 60000);
 
-// my115 (Michael C, 15 Nov): a port already in use is logged clearly instead of crashing haAi over and over
+// my115 (Michael C, 15 Nov): a port already in use is logged clearly instead of crashing Alf Ai over and over
 directServer.on('error', (e) => console.error(`[my115] direct device port ${deviceAuth.DIRECT_PORT} could not open: ${e?.message || e}`));
-server.on('error', (e) => { console.error(`[my115] haAi port ${PORT} could not open: ${e?.message || e}`); if (e?.code === 'EADDRINUSE') setTimeout(() => server.listen(PORT, '0.0.0.0'), 5000); });
+server.on('error', (e) => { console.error(`[my115] Alf Ai port ${PORT} could not open: ${e?.message || e}`); if (e?.code === 'EADDRINUSE') setTimeout(() => server.listen(PORT, '0.0.0.0'), 5000); });
 directServer.listen(deviceAuth.DIRECT_PORT, '0.0.0.0');
 server.listen(PORT, '0.0.0.0', () => {
   // my114 + my115: the Free/Paid watcher, checked every 30 s and started again if it has died

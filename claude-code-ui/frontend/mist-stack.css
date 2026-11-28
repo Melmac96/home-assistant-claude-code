@@ -1,4 +1,4 @@
-/* haAi Look E "Mist Stack" (Michael's pick 24 Nov 2026). Loaded LAST, after tidy.css.
+/* Alf Ai Look E "Mist Stack" (Michael's pick 24 Nov 2026). Loaded LAST, after tidy.css.
    Stack layout: a raised top panel, framed cards stacked below, framed message box at the bottom.
    Mist colours, Space Grotesk headings, Inter text. No white text (lightest #989da1),
    no line thicker than 1px, focus and chosen = green #46bb68. */
@@ -65,7 +65,7 @@ body{font-family:var(--ui-font,'MS Inter',system-ui,sans-serif);color:var(--text
 .answer-card.picked .ans-l{border-color:var(--ms-ok);color:var(--ms-ok)}
 .answer-send,.answer-other{border-radius:12px}
 
-/* haAi cards in replies (finished, change a setting, timed job, reminder, waiting, ideas…) */
+/* Alf Ai cards in replies (finished, change a setting, timed job, reminder, waiting, ideas…) */
 .h2-card{background:var(--surface-2);border:1px solid var(--border);border-radius:var(--radius);
   padding:12px 14px;color:var(--text);font-family:inherit}
 .h2-title{font-family:var(--ms-head);font-weight:600}

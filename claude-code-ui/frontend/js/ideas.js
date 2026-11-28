@@ -1,6 +1,6 @@
 /*
- * my59: haAi ideas list inside haAi (user 2026-11-09). A 💡 button by the microphone (it sits under More on the tidy screen)
- * opens a full-page list of the haAi ideas: tap one to open it, then Done / Edit / Remove. Add an idea at the top.
+ * my59: Alf Ai ideas list inside Alf Ai (user 2026-11-09). A 💡 button by the microphone (it sits under More on the tidy screen)
+ * opens a full-page list of the Alf Ai ideas: tap one to open it, then Done / Edit / Remove. Add an idea at the top.
  * No pop-ups: Add and Edit open a form in the page, Remove asks with a second tap. The server does the writing (server/lib/ideas.js).
  */
 import { S } from './state.js';

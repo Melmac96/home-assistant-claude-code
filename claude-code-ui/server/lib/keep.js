@@ -1,6 +1,6 @@
 /*
  * my35: Keep. Bits of text, photos and files waiting in the tray above the typing box. Saved
- * in haAi's own /data folder, so they survive a restart and show on every device, until Send.
+ * in Alf Ai's own /data folder, so they survive a restart and show on every device, until Send.
  */
 import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'fs';
 import { randomBytes } from 'crypto';

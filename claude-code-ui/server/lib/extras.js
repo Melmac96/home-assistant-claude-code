@@ -1,12 +1,12 @@
 /*
  * my40: five extras the user picked on 2026-11-08 (test page five-extras-looks.html):
- *  - Starred replies (look C): kept in haAi's own /data, shared by every device.
+ *  - Starred replies (look C): kept in Alf Ai's own /data, shared by every device.
  *  - Refresh screens (quick replies, look C): reloads both Shields through Home Assistant.
  *  - Accounts quota: 5-hour and weekly use for EACH saved paid account. Live from Anthropic with
  *    that account's saved sign-in while its key is still fresh; otherwise the last figures seen.
- *    my104 (Michael 15 Nov, Q1 A): a saved sign-in that has run out is now RENEWED by haAi (backed up first),
+ *    my104 (Michael 15 Nov, Q1 A): a saved sign-in that has run out is now RENEWED by Alf Ai (backed up first),
  *    so every account is checked even when not used for days. Never sends a token to the page.
- *  - haAi phone app: the newest published version (www/claude/haai-latest.json) for Settings.
+ *  - Alf Ai phone app: the newest published version (www/claude/haai-latest.json) for Settings.
  *  - Chat length: the last context figure, so the strip survives a page reload.
  */
 import { readFileSync, readdirSync, writeFileSync, renameSync, mkdirSync, unlinkSync, chmodSync } from 'fs';
@@ -186,7 +186,7 @@ export async function getQuota(force = false) {
 }
 
 /**
- * my99 (Michael 14 Nov: "never break it, ever"): before haAi decides which account a reply runs on, every account
+ * my99 (Michael 14 Nov: "never break it, ever"): before Alf Ai decides which account a reply runs on, every account
  * whose figure is older than 10 minutes is checked live with Anthropic, so a move is never made on an old figure.
  */
 export async function freshenQuota() {
@@ -244,7 +244,7 @@ export function noteUsage(unified, email = null) {
   recordUsage(key, store[key].five_hour, store[key].seven_day);   // my90
 }
 
-// ── haAi phone app: newest published version ────────────────────────────────
+// ── Alf Ai phone app: newest published version ────────────────────────────────
 export function appLatest() {
   const j = readJson('/config/www/claude/haai-latest.json');
   return j && j.versionCode ? { versionCode: Number(j.versionCode), url: String(j.url || ''), notes: String(j.notes || '') } : null;

@@ -528,7 +528,7 @@ export function askNewChat() {
   });
 }
 
-// Updating haAi restarts it and stops every chat: warn first (the Update button is a link, so a second tap within 8 s goes ahead).
+// Updating Alf Ai restarts it and stops every chat: warn first (the Update button is a link, so a second tap within 8 s goes ahead).
 const upd = document.getElementById('update-btn');
 let warnedAt = 0;
 if (upd) upd.addEventListener('click', (e) => {

@@ -13,7 +13,7 @@ css.textContent = '#messages > .bubble-assistant.mid-text{display:none!important
 document.head.append(css);
 
 // my112 (Michael 15 Nov: 'why do the questions keep vanishing?'): a message holding a question is NEVER hidden, even
-// before its answer buttons are drawn and even while haAi still thinks I am working (it was hidden then).
+// before its answer buttons are drawn and even while Alf Ai still thinks I am working (it was hidden then).
 const QRX = /⟦\/?QUESTION⟧|\[\[\/?QUESTION\]\]/;
 const keep = (b) => b.querySelector('.answer-card, .q-tv, .h2-card') || QRX.test(b.textContent || '') ||
   [...b.querySelectorAll('.bubble-content')].some((c) => QRX.test(c._rawMd || ''));

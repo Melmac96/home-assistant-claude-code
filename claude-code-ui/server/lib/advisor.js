@@ -55,15 +55,15 @@ export function advisorPrompt(model, effort) {
   if (a.advised && isDefaultChoice(model, effort)) a = setAdvisor({ advised: false });
   if (a.advised) {
     return FREE_ONLY + ' ' + [
-      'MODEL ADVISOR (haAi): this chat was switched to a different model for one job. When that job is FINISHED and you are not expecting more steps of it,',
+      'MODEL ADVISOR (Alf Ai): this chat was switched to a different model for one job. When that job is FINISHED and you are not expecting more steps of it,',
       'put this single line on its own line directly under your bold heading: ⟦ADVISE|back⟧  (nothing else on it). Otherwise write nothing about the advisor.',
     ].join(' ');
   }
   // my114: his own model choice is left alone, but a job a free model does just as well is still offered to the free chat
-  if (!isDefaultChoice(model, effort)) return 'MODEL ADVISOR (haAi): ' + FREE_ONLY + skipText(a);
+  if (!isDefaultChoice(model, effort)) return 'MODEL ADVISOR (Alf Ai): ' + FREE_ONLY + skipText(a);
   const skip = skipText(a);
   return [
-    'MODEL ADVISOR (haAi), normal turn, costs nothing extra. Judge THIS request before you answer.',
+    'MODEL ADVISOR (Alf Ai), normal turn, costs nothing extra. Judge THIS request before you answer.',
     'Only when it is a CLEAR case, put ONE line on its own line directly under your bold heading (never at the end of the message), exactly in this form:',
     '⟦ADVISE|opus|high|kind|reason⟧  when the job is probably hard enough that Sonnet on Medium is likely to need a redo (a long multi-step build, tricky debugging, a risky change, a big design) -  suggest it also when the job is only PROBABLY hard (user choice);',
     '⟦ADVISE|haiku|low|kind|reason⟧  when the job is clearly small and simple (a one-line fact, a quick status check, a tiny edit, a short rewrite).',
@@ -81,7 +81,7 @@ export function advisorPrompt(model, effort) {
 // my44: JOBS under one chat. Standing instruction so side jobs show up as numbered jobs with the model named.
 export function jobsPrompt() {
   return [
-    'JOBS (haAi): when a request has a separate side job that can run while you carry on talking (a long check, a tidy-up, a search),',
+    'JOBS (Alf Ai): when a request has a separate side job that can run while you carry on talking (a long check, a tidy-up, a search),',
     'you may run it as a background subagent. Start its description with the model in square brackets, e.g. "[Haiku] check Apple TV drops" or "[Sonnet] tidy the sleep page",',
     'and use the cheapest model that can do it well (Haiku for simple read-only jobs). Never put health, money or security jobs on anything but Claude. Do not start side jobs he did not ask for.',
   ].join(' ');

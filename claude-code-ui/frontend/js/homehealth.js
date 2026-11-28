@@ -1,6 +1,6 @@
 /*
  * my34: the Home health heart on the top bar (look C). Green = checked and fine, red with a
- * number = needs a look, red with ! = the check has stopped or haAi has lost touch.
+ * number = needs a look, red with ! = the check has stopped or Alf Ai has lost touch.
  */
 import { sendText } from './quick.js';
 import { every } from './util.js';   // my115
@@ -37,7 +37,7 @@ function fillPanel() {
   } else if (data.status === 'stale') {
     add('hh-title', 'The home check has stopped updating');
     add('hh-line', 'I cannot tell you if your home is alright until it runs again.');
-    ask = 'The Home health check in haAi says it has stopped updating. Please find out why and tell me in plain English.';
+    ask = 'The Home health check in Alf Ai says it has stopped updating. Please find out why and tell me in plain English.';
   } else if (data.status === 'bad') {
     add('hh-title', data.count === 1 ? '1 thing needs a look' : `${data.count} things need a look`);
     data.lines.forEach((l) => add('hh-line', l));
@@ -46,13 +46,13 @@ function fillPanel() {
     add('hh-title', 'Everything checked and fine');
   }
   if (data.last) add('hh-when', `Last checked ${data.last} UK time`);
-  const own = Array.isArray(data.haai) ? data.haai : [];   // my79 H12 (Look A): haAi's own checks at the bottom
+  const own = Array.isArray(data.haai) ? data.haai : [];   // my79 H12 (Look A): Alf Ai's own checks at the bottom
   if (own.length) {
     const nBad = own.filter((c) => !c.ok).length;
     add('hh-group', nBad ? `Alf Ai: ${nBad} need${nBad === 1 ? 's' : ''} a look` : 'Alf Ai: all fine');
     for (const c of own) add('hh-line ' + (c.ok ? 'hh-ok' : 'hh-bad'), (c.ok ? '✓ ' : '✗ ') + c.text);
     const badOwn = own.filter((c) => !c.ok).map((c) => c.text);
-    if (badOwn.length && !ask) ask = `The haAi part of the Home health heart shows a problem. Please find out why and tell me in plain English:\n${badOwn.join('\n')}`;
+    if (badOwn.length && !ask) ask = `The Alf Ai part of the Home health heart shows a problem. Please find out why and tell me in plain English:\n${badOwn.join('\n')}`;
   }
   if (ask) {
     const b = el('button', 'hh-ask', 'Ask Claude to look');
@@ -86,7 +86,7 @@ btn.addEventListener('click', () => {
   document.addEventListener('pointerdown', outside, true);
 });
 
-every(30 * 1000, draw);   // my88: rests while haAi is not on screen (my115: the one shared page timer)
+every(30 * 1000, draw);   // my88: rests while Alf Ai is not on screen (my115: the one shared page timer)
 document.addEventListener('visibilitychange', () => { if (!document.hidden) draw(); });   // my88
 
 export function onHomeHealth(msg) {

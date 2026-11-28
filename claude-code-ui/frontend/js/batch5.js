@@ -1,5 +1,5 @@
 /*
- * my49: haAi batch 5 (user picks CABC, test page batch5-looks.html, 2026-11-09).
+ * my49: Alf Ai batch 5 (user picks CABC, test page batch5-looks.html, 2026-11-09).
  *  32 Live house chips (C): ONE calm chip, "✔ Home fine", turns red and says what needs a look; tap opens the Home health panel
  *  34 TV reading view (A): big white text on black, newest reply only, no buttons; "📺 TV view" chip, Back / Esc leaves
  *  35 Quiet while you sleep (B): small pill "🌙 Quiet (n held)" with Show now, while Sleep as Android is on

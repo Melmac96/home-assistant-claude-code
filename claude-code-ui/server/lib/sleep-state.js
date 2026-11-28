@@ -1,5 +1,5 @@
 /*
- * my115 (Michael C, 15 Nov 2026): ONE check of the Sleep as Android sensor for the whole of haAi. The quiet-while-asleep
+ * my115 (Michael C, 15 Nov 2026): ONE check of the Sleep as Android sensor for the whole of Alf Ai. The quiet-while-asleep
  * check (batch5), the morning brief (batch2) and the overnight jobs (batch4) each asked Home Assistant for the same
  * sensor on their own timers; now they all read this one. Home Assistant also pushes a change the moment it happens
  * (shared event link), and the 30-second ask stays as the back-up. Each ask has a time limit.

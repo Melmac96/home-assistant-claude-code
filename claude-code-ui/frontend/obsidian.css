@@ -169,7 +169,7 @@ mark.find-hit.find-current{background:var(--accent);color:#0a0c0e}
 .pair-big{font-size:calc(34px * var(--ts,1));letter-spacing:.12em;font-weight:700;color:#989da1;text-align:center;font-family:var(--mono);margin:8px 0}
 #pair-section.hidden{display:none}
 
-/* ── my24: haAi inside the Home Assistant pop-up card (?embed=1) ── */
+/* ── my24: Alf Ai inside the Home Assistant pop-up card (?embed=1) ── */
 .ctx-chip{font-family:var(--mono);font-size:calc(11px * var(--ts,1));color:var(--lite);border:1px solid var(--line-blue);border-radius:9px;margin:6px 10px 0;padding:4px 8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ctx-chip.hidden{display:none}
 .embedded .title-row,.embedded #pair-section{display:none!important}
@@ -420,7 +420,7 @@ body.night .diamond-row,body.night .btn,body.night button{filter:brightness(.78)
 .tv-view .tv-last,.tv-view .tv-last .bubble-content{font-size:34px;line-height:1.4;color:#989da1;background:#0a0c0e;border:0}
 .tv-view .h5-exit{display:block;position:fixed;right:12px;bottom:12px;opacity:.6;z-index:99}
 
-/* my59: haAi ideas list */
+/* my59: Alf Ai ideas list */
 .haai-ideas{position:fixed;inset:0;z-index:9000;background:#0a0c0e;overflow-y:auto;padding:14px 14px 90px}
 .haai-ideas.hidden{display:none}
 .haai-ideas-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}
@@ -459,7 +459,7 @@ body.night .diamond-row,body.night .btn,body.night button{filter:brightness(.78)
 .h74-flash{outline:1px solid #8aa4b5;outline-offset:2px;border-radius:10px;transition:outline-color .3s}
 .quick-job-pill{border-color:#8aa4b5}
 .tv-view .rule-btn,.tv-view .h74-news{display:none!important}
-/* my79: rule clash card, Checks for today, typing-from line, haAi group under the heart */
+/* my79: rule clash card, Checks for today, typing-from line, Alf Ai group under the heart */
 .h79-clash{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px}
 .h79-rule{border:1px solid #27303a;border-radius:8px;padding:6px 8px;background:#171c21;font-size:calc(13.5px * var(--ts,1));overflow-wrap:anywhere}
 .h79-rule b{display:block;color:#8aa4b5;margin-bottom:3px}

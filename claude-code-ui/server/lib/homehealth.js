@@ -12,7 +12,7 @@ const CHECK_MS = 60 * 1000;
 const STALE_MS = 15 * 60 * 1000;   // the house rule: older than 15 minutes = stopped updating
 let state = { status: 'wait', count: 0, lines: [], last: null };
 
-export const getHomeHealth = () => ({ ...state, haai: getHaaiChecks() });   // my79 H12: haAi's own checks ride along
+export const getHomeHealth = () => ({ ...state, haai: getHaaiChecks() });   // my79 H12: Alf Ai's own checks ride along
 
 export function readHealth(sensor, now = Date.now()) {
   const a = sensor?.attributes || {};

@@ -1,6 +1,6 @@
 /*
  * my146 (Michael 23 Nov 2026, "it must never happen again"): the words he types or picks under a question are
- * kept on haAi the moment he types them, never only in one phone's browser. They used to go only with the
+ * kept on Alf Ai the moment he types them, never only in one phone's browser. They used to go only with the
  * "Send my answers" button: when he sent a normal message instead, the question closed and hundreds of words
  * stayed behind on his device and were lost. Now:
  *  - every pick and every typed word is saved here as he types (a private file, outside git and www),
@@ -54,5 +54,5 @@ export function addWaitingAnswers(text, sentIds, chat = '') {
   if (changed) save();
   if (!parts.length) return text;
   log('INFO', `my146: ${parts.length} question block(s) of his answers were waiting unsent: added to his message`);
-  return `${text}\n\n[haAi my146: Michael also picked or typed these answers under your questions, but they were not sent with the Send my answers button. They are his answers, word for word: act on them and never ask them again.]\n${parts.join('\n\n')}`;
+  return `${text}\n\n[Alf Ai my146: Michael also picked or typed these answers under your questions, but they were not sent with the Send my answers button. They are his answers, word for word: act on them and never ask them again.]\n${parts.join('\n\n')}`;
 }

@@ -73,7 +73,7 @@ async function dueRound() {
     const key = getWaiting().map((w) => w.id).join(',');
     if (dueKey !== null && key !== dueKey) broadcast({ type: 'waiting', list: getWaiting() });
     dueKey = key;
-  } catch (e) { log('WARN', `my73: waiting list check failed: ${e?.message || e}`); }   // my115: never crashes haAi
+  } catch (e) { log('WARN', `my73: waiting list check failed: ${e?.message || e}`); }   // my115: never crashes Alf Ai
 }
 setTimeout(() => { dueRound(); setInterval(dueRound, 5 * 60 * 1000); }, 20 * 1000);
 export function waitingDone(id) {
@@ -139,7 +139,7 @@ export function openQuestionsText(id, items) {
   try { list = id ? openQuestions(id, items && items.length ? items : undefined) : []; } catch (e) { log('WARN', `my94 open questions: ${e?.message || e}`); }
   if (!list.length) return '';
   const parts = list.map((x, i) => `QUESTION ${i + 1}:\n${x.q.slice(0, 3000)}\n${x.reply ? `HIS NEXT MESSAGE AFTER IT: ${x.reply}` : 'HIS NEXT MESSAGE AFTER IT: (none, it was never answered)'}`);
-  return `\n\nQUESTIONS THAT MAY STILL BE WAITING FOR MICHAEL (haAi my94, he asked that these ALWAYS come back at the start of a new chat):\nFor each one, check the old chat's notes and his next message. Leave out a question only if his next message or the notes clearly answered it, or a later question replaced it. Every other one MUST be shown again in your FIRST reply, in full, in ONE marked question block at the end of that reply (label them Q1, Q2 ... in bold, keep their options, Recommended first, last option Any other answer, no question shown twice), with one short line near the top saying these questions from the old chat were still waiting.\n\n${parts.join('\n\n')}`.slice(0, 16000);
+  return `\n\nQUESTIONS THAT MAY STILL BE WAITING FOR MICHAEL (Alf Ai my94, he asked that these ALWAYS come back at the start of a new chat):\nFor each one, check the old chat's notes and his next message. Leave out a question only if his next message or the notes clearly answered it, or a later question replaced it. Every other one MUST be shown again in your FIRST reply, in full, in ONE marked question block at the end of that reply (label them Q1, Q2 ... in bold, keep their options, Recommended first, last option Any other answer, no question shown twice), with one short line near the top saying these questions from the old chat were still waiting.\n\n${parts.join('\n\n')}`.slice(0, 16000);
 }
 
 // my115: the summary has a time limit. If it hangs, it is stopped and the note is saved from the chat as it stands,
@@ -194,7 +194,7 @@ export async function writeNotes(id, title, model, max) {
     try {
       const s = readFileSync(CHANGES, 'utf8');
       const at = s.indexOf('\n- 20');
-      if (at > 0) writeFileSync(CHANGES, s.slice(0, at + 1) + `- ${ukNow().slice(0, 10)} | haAi auto-save | ${String(parsed.change_line).replace(/\s+/g, ' ').slice(0, 400)} | Note: ${file.replace('/config/', '')}\n` + s.slice(at + 1));
+      if (at > 0) writeFileSync(CHANGES, s.slice(0, at + 1) + `- ${ukNow().slice(0, 10)} | Alf Ai auto-save | ${String(parsed.change_line).replace(/\s+/g, ' ').slice(0, 400)} | Note: ${file.replace('/config/', '')}\n` + s.slice(at + 1));
     } catch (e) { log('WARN', `change log line failed: ${e?.message || e}`); }
   }
   if (Array.isArray(parsed?.waiting) && parsed.waiting.length) { try { addWaiting(parsed.waiting, parsed.job); } catch (e) { log('WARN', `waiting list lines not added (the note still has them): ${e?.message || e}`); } }
@@ -223,7 +223,7 @@ export function saveInBackground(id) {
 /** Continue this job: wait for Claude to finish, write the note, open a new chat that reads it. */
 export async function continueJob(ws, startNew) {
   // my115: never a silent nothing - say what is going on
-  if (runtime.handoverBusy) { send(ws, { type: 'handover_status', text: 'haAi is already saving notes for a new chat. It takes up to a minute or two.' }); return; }
+  if (runtime.handoverBusy) { send(ws, { type: 'handover_status', text: 'Alf Ai is already saving notes for a new chat. It takes up to a minute or two.' }); return; }
   const id = runtime.activeSessionId;
   if (!id) { send(ws, { type: 'handover_status', text: 'This chat is empty, so there is nothing to carry over. Just type in it.' }); return; }
   runtime.handoverBusy = true;

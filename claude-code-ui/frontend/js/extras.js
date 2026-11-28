@@ -4,7 +4,7 @@
  *  2. Jump to my question (look D): an unanswered question stays pinned above the chat; tap = go to it.
  *  3. Star a reply (look C): a star by each reply, and a star button in the top bar with the list.
  *  4. Refresh screens (look C): first pill in Quick replies (the pill itself is drawn in quick.js).
- *  5. haAi phone app: "Check for app update" in Settings (the phone message is sent when a new app is published).
+ *  5. Alf Ai phone app: "Check for app update" in Settings (the phone message is sent when a new app is published).
  *  6. Accounts: 5-hour and weekly use for each paid account, as USED bars matching the top bars.
  */
 import { S } from './state.js';
@@ -49,7 +49,7 @@ function drawCtx() {
   // my41 (user, 2026-11-08): warn when the chat gets COSTLY (150,000 tokens), not only when the memory is nearly full.
   const tokens = u ? u.totalTokens : 0;
   const costly = tokens >= 150000;
-  strip.classList.toggle('hidden', costly || pct < 80);   // my91: past 150k haAi moves to a new chat by itself, so no warning strip
+  strip.classList.toggle('hidden', costly || pct < 80);   // my91: past 150k Alf Ai moves to a new chat by itself, so no warning strip
   strip.textContent = `Chat is ${pct}% full. Tap to start a new chat`;
 }
 window.addEventListener('haai-ctx', drawCtx);
@@ -177,7 +177,7 @@ function applyPrefs() {
 }
 window.addEventListener('haai-models', applyPrefs);
 
-// my54: on a real start of haAi (not just coming back to the front) a centre pop-up checks the model and effort.
+// my54: on a real start of Alf Ai (not just coming back to the front) a centre pop-up checks the model and effort.
 // sessionStorage survives the page reloading when the app comes back, but not the app being closed and reopened.
 function startCheck() {
   if (!prefs || sessionStorage.getItem('haai-start-checked')) return;
@@ -212,7 +212,7 @@ const savePrefs = () => {
 modelSelect.addEventListener('change', savePrefs);
 effortSelect.addEventListener('change', savePrefs);
 
-// ── 5. haAi phone app update (Settings) ──────────────────────────────────────
+// ── 5. Alf Ai phone app update (Settings) ──────────────────────────────────────
 let latest = null;
 const appBtn = document.getElementById('app-update-check');
 const appOut = document.getElementById('app-update-out');

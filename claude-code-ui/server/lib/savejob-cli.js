@@ -18,7 +18,7 @@ if (cmd === 'list') {
 } else {
   const label = String(cmd || '').trim().slice(0, 24), text = String(a || '').trim().slice(0, 2000);
   if (!label || !text) { console.error('FAILED: use  node savejob-cli.js "button name" "what it asks Claude to do"'); process.exit(1); }
-  if (!q) { console.error('FAILED: the Quick jobs file could not be read; open haAi once and try again'); process.exit(1); }
+  if (!q) { console.error('FAILED: the Quick jobs file could not be read; open Alf Ai once and try again'); process.exit(1); }
   const i = q.jobs.findIndex((j) => j.label === label);
   if (i >= 0) q.jobs[i].text = text; else q.jobs.push({ label, text });
   if (q.jobs.length > 60) { console.error('FAILED: the Quick list is full (60); remove one first'); process.exit(1); }

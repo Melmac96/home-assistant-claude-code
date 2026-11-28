@@ -1,4 +1,4 @@
-// my87: Claude asks haAi to carry the job on in a fresh chat once this reply is finished.
+// my87: Claude asks Alf Ai to carry the job on in a fresh chat once this reply is finished.
 //   node nextchat-cli.js "what the next chat must do"      node nextchat-cli.js status      node nextchat-cli.js cancel
 import { readFileSync, writeFileSync, renameSync } from 'fs';
 import { randomBytes } from 'crypto';

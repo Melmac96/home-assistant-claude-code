@@ -3,7 +3,7 @@
  *  - A speaker button (no text) at the top AND the bottom of every reply. Both do the same: a sheet opens with the
  *    reply split into tappable pieces; tick some and press "Read selected", or press "Read it all to me". Stop while reading.
  *  - Talk: blue mic beside the paperclip; tap to start, tap to stop; the words go into the typing box (not sent).
- * Voices: the haAi phone app (v11+) provides them natively (window.HaAiNative); a normal browser uses its own speech.
+ * Voices: the Alf Ai phone app (v11+) provides them natively (window.HaAiNative); a normal browser uses its own speech.
  */
 import { S } from './state.js';
 import { mk } from './util.js';   // my115: shared helpers

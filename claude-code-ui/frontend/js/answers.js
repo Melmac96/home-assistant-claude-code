@@ -23,7 +23,7 @@ function save(id, picks) {
   try { localStorage.setItem(KEY, JSON.stringify(all)); } catch { /* storage full or blocked */ }
 }
 
-// my146 (Michael 23 Nov 2026): every pick and typed word also goes to haAi as he types, so it is never kept on one
+// my146 (Michael 23 Nov 2026): every pick and typed word also goes to Alf Ai as he types, so it is never kept on one
 // device only; and any message he sends takes the answers waiting under the questions with it.
 const live = new Map();   // block id -> { usable, picks, send, content, q }
 const timers = new Map();

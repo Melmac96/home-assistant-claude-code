@@ -69,7 +69,7 @@ inputForm.onsubmit = async (e) => {
   const text = [wa.text, joinKept(kept, boxText)].filter(Boolean).join('\n\n');
   const hasAtt = attachments.some((a) => useKeep || !a.cid);
   if (!text && !hasAtt && !kept.length) return;
-  if (!S.isConnected) {   // my74 H8: no connection: the words wait and go by themselves when haAi is back
+  if (!S.isConnected) {   // my74 H8: no connection: the words wait and go by themselves when Alf Ai is back
     if (hasAtt || kept.length || !text || text.startsWith('/')) { appendInfoLine('No connection. Photos and commands cannot wait, so nothing was sent. Press Send again when Alf Ai is back.'); return; }
     // my115: the box is only cleared once the message is safely in the waiting list
     if (!queueOffline(text)) { appendInfoLine('No connection, and this phone has no room left to keep the message, so it is still in the box. Press Send again when Alf Ai is back.'); return; }

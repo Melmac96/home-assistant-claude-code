@@ -1,5 +1,5 @@
 /*
- * my46: haAi batch 2 (user: look A on every part, test page batch2-looks.html, 2026-11-09).
+ * my46: Alf Ai batch 2 (user: look A on every part, test page batch2-looks.html, 2026-11-09).
  *  13 job progress strip   14 finished card (It works / Not working)   15 plain-English error card
  *  16 approve-a-change card   19 picture card   20 morning brief   23 "what I told you" card   24 Sunday summary
  * Claude writes hidden lines such as ⟦DONE|a|b|c⟧; prepareCards turns them into placeholders and buildCards into real cards.

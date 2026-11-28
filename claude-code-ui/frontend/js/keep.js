@@ -1,5 +1,5 @@
 /*
- * my35: Keep. Bits of text and photos wait in a tray above the typing box (saved in haAi) and
+ * my35: Keep. Bits of text and photos wait in a tray above the typing box (saved in Alf Ai) and
  * all go to Claude together when Send is pressed.
  */
 import { S } from './state.js';
@@ -21,7 +21,7 @@ function noteShrink(cid, before, dataUrl) {
   const ks = Object.keys(shrunk); if (ks.length > 40) for (const k of ks.slice(0, ks.length - 40)) delete shrunk[k];
   try { localStorage.setItem(SHRINK, JSON.stringify(shrunk)); } catch { /* full */ }
 }
-let pendingText = null;   // { cid, text }: stays in the typing box until haAi says it is saved
+let pendingText = null;   // { cid, text }: stays in the typing box until Alf Ai says it is saved
 
 const tray = document.getElementById('keep-tray');
 const keepBtn = document.getElementById('keep-btn');
@@ -107,7 +107,7 @@ function makeThumb(dataUrl) {
   });
 }
 
-/** Moves chosen photos and files into the tray. They stay as chips until haAi says each is saved. */
+/** Moves chosen photos and files into the tray. They stay as chips until Alf Ai says each is saved. */
 export async function flushKeep() {
   for (const a of attachments.slice()) {
     if (a.keepFailed || a.keepWs === S.ws) continue;

@@ -21,7 +21,7 @@ function refresh() {
   if (id && id !== pair.cur) { pair = { cur: id, prev: pair.cur }; save(); }
   btn.classList.toggle('hidden', !(pair.prev && (!S.sessions || !S.sessions.length || exists(pair.prev))));
 }
-every(1000, refresh);   // my82: rests while haAi is not on screen (my115: the one shared page timer)
+every(1000, refresh);   // my82: rests while Alf Ai is not on screen (my115: the one shared page timer)
 
 btn.onclick = () => {
   if (!pair.prev || !S.ws || !S.isConnected) return;

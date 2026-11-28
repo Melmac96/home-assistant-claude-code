@@ -1,6 +1,6 @@
 /*
  * my113 (Michael 15 Nov): when the mini TV (Android picture-in-picture, e.g. the IPTV player in the corner) is on the
- * HA Shield screen, haAi on the TV moves the working bar and the typing box in from the right so nothing sits behind it.
+ * HA Shield screen, Alf Ai on the TV moves the working bar and the typing box in from the right so nothing sits behind it.
  * The server asks the Shield over adb every 2 s where a pinned window is and tells every screen when that changes;
  * only the TV layout (tv.js) acts on it. No mini TV, or the Shield cannot be reached = normal layout.
  */

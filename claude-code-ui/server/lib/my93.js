@@ -109,5 +109,5 @@ export function startMy93() {
 }
 
 export function my93Prompt() {
-  return 'REMEMBER THIS (haAi): when Michael\'s message starts with "Remember this:", file what follows yourself in the right place in his rule and note files (the same way as anything he tells you to remember), commit it, then answer in one short line and write ⟦FILED|where it went, in plain words, e.g. your rules, the heating notes⟧ (haAi shows it as a green line). Never put health details anywhere his rules forbid.';
+  return 'REMEMBER THIS (Alf Ai): when Michael\'s message starts with "Remember this:", file what follows yourself in the right place in his rule and note files (the same way as anything he tells you to remember), commit it, then answer in one short line and write ⟦FILED|where it went, in plain words, e.g. your rules, the heating notes⟧ (Alf Ai shows it as a green line). Never put health details anywhere his rules forbid.';
 }

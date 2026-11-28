@@ -58,7 +58,7 @@ export function saveCurrent() {
   return who;
 }
 
-// my115 (Michael C, 15 Nov): Python helpers run WITHOUT freezing haAi (spawnSync held up every chat, socket and watch
+// my115 (Michael C, 15 Nov): Python helpers run WITHOUT freezing Alf Ai (spawnSync held up every chat, socket and watch
 // request, up to 60 s on each free-chat turn). Resolves { status, stdout, stderr } like spawnSync did.
 function runPy(args, timeout) {
   return new Promise((resolve) => {
@@ -143,7 +143,7 @@ export function listAccounts() {
     }
   } catch { /* nothing saved yet */ }
   saved.sort((a, b) => a.email.localeCompare(b.email));
-  const pend = getPending();   // my123: a switch he asked for while haAi was busy, due after the current turn
+  const pend = getPending();   // my123: a switch he asked for while Alf Ai was busy, due after the current turn
   // Hold buttons (Michael 23 Nov 2026): which accounts are held, each one's own limit, and the 4th account's turn
   for (const a of saved) a.cap = capFor(a.email);
   let turn = null; try { const w = fourthWindow(saved); if (w) turn = { email: fourthEmail(), ...w }; } catch { /* no turn known */ }
@@ -371,7 +371,7 @@ export function syncChatAccount(dir) {
   } catch (e) { log('WARN', `my58: could not save the refreshed sign-in: ${e?.message || e}`); }
 }
 
-// my114 (Michael 15 Nov): the Free/Paid watcher runs from the moment haAi starts, not only once a chat has started.
+// my114 (Michael 15 Nov): the Free/Paid watcher runs from the moment Alf Ai starts, not only once a chat has started.
 // On 15 Nov it was dead after a restart, so a switch at 11:57 was only noticed at 12:00 and a new chat got locked.
 // The script itself refuses to run twice (pid file), so starting it again is harmless.
 // my115 (Michael C, 15 Nov): the watcher is checked every 30 s (its pid file must point at a live process) and started
@@ -384,7 +384,7 @@ export function modeWatcherAlive() {
     const pid = Number(String(readFileSync(WATCH_PID, 'utf8')).trim());
     if (!Number.isInteger(pid) || pid <= 1) return false;
     process.kill(pid, 0);
-    // my118: after a restart the old number can belong to another program (haAi itself) - only the real watcher counts
+    // my118: after a restart the old number can belong to another program (Alf Ai itself) - only the real watcher counts
     return readFileSync(`/proc/${pid}/cmdline`, 'utf8').includes('openrouter_switch');
   } catch { return false; }
 }

@@ -1,12 +1,12 @@
 /*
  * my96 (Michael 2026-11-14, idea list 'U decide / I'm back', his answer A):
- *  U decide: he presses it when he will be away from haAi for a while. Claude then gets on by itself, but ONLY with
+ *  U decide: he presses it when he will be away from Alf Ai for a while. Claude then gets on by itself, but ONLY with
  *  jobs he has already said yes to, plus checks and tidy-ups (backed up first). Anything new waits for him.
  *  While he is away the page shows an I'm back button (only then). When he presses it, Claude finishes what it is
  *  doing, then tells him what it did and that it is ready for him. The away state is shared by every device.
  *  AP40 (idea list 17): counts what Michael presses so a monthly report can show which buttons are used and which
- *  never are (so screens can get simpler). Counted here because haAi always runs: every service call made by HIS
- *  Home Assistant user (Companion app pages, haAi Home, RS90 touchscreens, HA dashboards; never automations, scripts
+ *  never are (so screens can get simpler). Counted here because Alf Ai always runs: every service call made by HIS
+ *  Home Assistant user (Companion app pages, Alf Ai Home, RS90 touchscreens, HA dashboards; never automations, scripts
  *  or Claude, which run as other users), plus the Living Room RS90's real buttons (haptique_rs90_key_pressed).
  *  One file per month: /config/opencode/health/button-use/YYYY-MM.json. Report: opencode/tools/button_use_report.py.
  */
@@ -31,7 +31,7 @@ export function setAway(on) {
 
 export function my96Prompt() {
   const since = st.away && st.since ? new Date(st.since).toLocaleTimeString('en-GB', { timeZone: 'Europe/London', hour: '2-digit', minute: '2-digit' }) : '';
-  return 'U DECIDE / I\'M BACK (haAi): a message starting "U decide" means Michael is going away from haAi for a while. Get on by yourself with ONLY jobs he has already said yes to (open lines in his plan and idea files, the waiting list, CHANGES.md items marked not finished), plus checks and tidy-ups; back up first; anything new or any real choice waits for him and goes in the I\'m back report; ask no questions while he is away and do not message his phone unless a job needs it. Keep going job after job until nothing agreed is left, using nextchat-cli if the chat gets long. A message starting "I\'m back" means he has returned: finish the step you are on, do the bookkeeping, then write ONE plain report: what you did while he was away, what is waiting for him (with lettered questions in his marker layout), and that you are ready for him. Call nothing fixed.'
+  return 'U DECIDE / I\'M BACK (Alf Ai): a message starting "U decide" means Michael is going away from Alf Ai for a while. Get on by yourself with ONLY jobs he has already said yes to (open lines in his plan and idea files, the waiting list, CHANGES.md items marked not finished), plus checks and tidy-ups; back up first; anything new or any real choice waits for him and goes in the I\'m back report; ask no questions while he is away and do not message his phone unless a job needs it. Keep going job after job until nothing agreed is left, using nextchat-cli if the chat gets long. A message starting "I\'m back" means he has returned: finish the step you are on, do the bookkeeping, then write ONE plain report: what you did while he was away, what is waiting for him (with lettered questions in his marker layout), and that you are ready for him. Call nothing fixed.'
     + (st.away ? ` Right now he IS away (pressed U decide at ${since} UK).` : '');
 }
 
@@ -115,7 +115,7 @@ export function setLots(on) {
 }
 
 export function my97Prompt() {
-  return 'LOTS TO SEND (haAi my97): a message starting "Lots to send:" means Michael is about to send many changes one after another. ' +
+  return 'LOTS TO SEND (Alf Ai my97): a message starting "Lots to send:" means Michael is about to send many changes one after another. ' +
     'While it is on, work on each message quietly (back up first, as always), ask NO questions and use no question markers; when a real choice comes up, pick nothing, note the question and carry on with what does not depend on it. ' +
     'Reply to each message in one or two short plain lines (what you did or noted). A message starting "Done:" means he has finished: ask ALL the saved questions in ONE marked question block (Q1, Q2 ... his marker layout), then do whatever is left.' +
     (lots.on ? ' Right now Lots to send IS ON: no questions until he presses Done.' : '');

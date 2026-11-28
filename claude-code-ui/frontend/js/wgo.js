@@ -2,7 +2,7 @@
  * my138 (Michael 21 Nov 2026): the "What's going on" box - our own icons, their colours and what each group holds.
  * Picked on www/my-claude-code-ui/whats-going-on-looks.html: small box Look D (4 lines, full width), opened box
  * Version 2 (coloured icon + heading, each group in its own strip with a coloured left edge).
- * His rule: haAi things only (never house / Home Assistant things), and only for the chat he is in.
+ * His rule: Alf Ai things only (never house / Home Assistant things), and only for the chat he is in.
  * A group with nothing real to show is left out; nothing is ever made up.
  */
 import { S } from './state.js';

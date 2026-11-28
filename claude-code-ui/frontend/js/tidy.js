@@ -3,7 +3,7 @@
  * This module only REARRANGES what the other modules already build: it moves nothing out of the page, it hides
  * buttons it does not need on the bar (they stay in the page and are clicked from the menus), and it reads live
  * values (model, effort, chat size, allowance, home health, jobs, waiting list).
- *   top bar: haAi star (green = connected), badge, Settings, Accounts, menu, new chat
+ *   top bar: Alf Ai star (green = connected), badge, Settings, Accounts, menu, new chat
  *   slim status bar: red number + items that fade in groups; tap = drop-down with the full wording
  *   side bars: 5-hour allowance (left), 7-day allowance (right); bottom bar: chat size with a guess for the next reply
  *   bottom row: paperclip, more (everything else), keep (+), send; coloured token text
@@ -164,7 +164,7 @@ function cycle(now) {
   };
   if (now) paint(); else { cyc.classList.add('f'); setTimeout(paint, 900); }
 }
-every(5000, () => cycle(false));   // my82: rests while haAi is not on screen (my115: shared timer)
+every(5000, () => cycle(false));   // my82: rests while Alf Ai is not on screen (my115: shared timer)
 
 function drawNum() {
   const bad = lost || (health && health.status !== 'good');

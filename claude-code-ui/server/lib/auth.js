@@ -108,7 +108,7 @@ export function startLoginFlow(notifyAll, onSuccess) {
     }
   }
 
-  // my115: if the sign-in program cannot start, say so instead of crashing haAi
+  // my115: if the sign-in program cannot start, say so instead of crashing Alf Ai
   login.proc.on('error', (e) => {
     console.error(`[my115] sign-in could not start: ${e?.message || e}`);
     login.proc = null;

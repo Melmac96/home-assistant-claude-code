@@ -2,9 +2,9 @@
  * my79 (the last 6 of Michael's 12 picks, twelve-ideas-looks.html, 2026-11-11):
  *  H5  ⟦CLASH|…⟧ card: two rules side by side, Keep rule 1 / Keep rule 2 / Both (Look A)
  *  H9  typing follows him between phone and tablet, tiny grey "From your phone, 1 min ago" line (Look A)
- *  H10 "Checks for today" card: what haAi found, Agree / Look again (Look B)
+ *  H10 "Checks for today" card: what Alf Ai found, Agree / Look again (Look B)
  *  H17 ⟦TIMED|…⟧ card: "Job set for 15:00 UK time" with Cancel (Look B)
- *  (H11 is a part of the morning line in batch2.js, H12 the haAi group in homehealth.js)
+ *  (H11 is a part of the morning line in batch2.js, H12 the Alf Ai group in homehealth.js)
  */
 import { S } from './state.js';
 import { every, mk, wsSend } from './util.js';   // my115
@@ -71,7 +71,7 @@ function drawChecks() {
     const agree = mk('button', 'h2-btn g sm', w.found ? 'Agree' : 'It is fine'); agree.type = 'button';
     agree.onclick = (e) => { e.stopPropagation(); if (wsSend({ type: 'waiting_done', id: w.id })) { agree.disabled = true; again.disabled = true; } };
     const again = mk('button', 'h2-btn sm', w.found ? 'Look again' : 'Look at it'); again.type = 'button';
-    again.onclick = (e) => { e.stopPropagation(); agree.disabled = true; again.disabled = true; sendText(`Please look at this check for today: "${w.text}".${w.found ? ` haAi found: ${w.found}.` : ''} Tell me in plain words if it is right.`); };
+    again.onclick = (e) => { e.stopPropagation(); agree.disabled = true; again.disabled = true; sendText(`Please look at this check for today: "${w.text}".${w.found ? ` Alf Ai found: ${w.found}.` : ''} Tell me in plain words if it is right.`); };
     const row = mk('div', 'h2-row'); row.append(agree, again); r.append(row);
     chk.append(r);
   }

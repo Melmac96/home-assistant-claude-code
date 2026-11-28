@@ -138,10 +138,10 @@ function pageBack() {
   if (S.ws.readyState === WebSocket.OPEN && away > 5000) replaceSocket();
 }
 
-// my88: the haAi phone app calls this when it comes back to the front, instead of reloading the whole page.
+// my88: the Alf Ai phone app calls this when it comes back to the front, instead of reloading the whole page.
 window.haaiReconnect = (awayMs) => { hiddenAt = Date.now() - (Number(awayMs) || 10000); pageBack(); };
 
-// my88: heartbeat. Every 30 s while haAi is on screen the page asks the server for a sign of life. If nothing at
+// my88: heartbeat. Every 30 s while Alf Ai is on screen the page asks the server for a sign of life. If nothing at
 // all has come back 10 s later, the link is dead (it can still look open after Wi-Fi changes), so it is replaced.
 let lastHeard = 0;
 setInterval(() => {
@@ -209,7 +209,7 @@ export function handleServerMessage(msg) {
   dispatch(msg, handleOne);   // my77: drawn for its own chat (all chats together in one window)
 }
 
-// my85: after a haAi update an open page only reconnected and kept running its OLD code (Michael did not see
+// my85: after a Alf Ai update an open page only reconnected and kept running its OLD code (Michael did not see
 // the my84 progress box). On every (re)connect, ask for the page again; if it now points at a different
 // v/<fingerprint>/, reload as soon as nothing is running and the typing box is empty (checked every 5 s).
 const MY_VER = (import.meta.url.match(/\/v\/([0-9a-f]{10})\//) || [])[1];

@@ -1,5 +1,5 @@
 /*
- * my115 (Michael C, 15 Nov 2026): ONE live link to Home Assistant's event stream, shared by everything in haAi that
+ * my115 (Michael C, 15 Nov 2026): ONE live link to Home Assistant's event stream, shared by everything in Alf Ai that
  * listens to it (the Messages page and the button-use counts used to keep two separate links, both reading every
  * call_service event, and some of those are over 32 KB). It also:
  *  - says so in the log when Home Assistant refuses the sign-in (auth_invalid), instead of sitting silent;
@@ -53,7 +53,7 @@ function connect() {
     if (m.type === 'auth_required') me.send(JSON.stringify({ type: 'auth', access_token: process.env.SUPERVISOR_TOKEN }));
     else if (m.type === 'auth_ok') { retry = 0; authWarned = false; subscribeAll(); }
     else if (m.type === 'auth_invalid') {
-      if (!authWarned) log('ERROR', `Home Assistant refused haAi's event link sign-in: ${m.message || ''}. Messages page and button counts are paused; trying again.`);
+      if (!authWarned) log('ERROR', `Home Assistant refused Alf Ai's event link sign-in: ${m.message || ''}. Messages page and button counts are paused; trying again.`);
       authWarned = true;
       try { me.close(); } catch { /* close handler retries */ }
     } else if (m.type === 'event') routes.get(m.id)?.(m);

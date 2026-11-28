@@ -1,5 +1,5 @@
 /*
- * my45: haAi batch 1 (user picks 2026-11-09, test page batch1-looks.html):
+ * my45: Alf Ai batch 1 (user picks 2026-11-09, test page batch1-looks.html):
  *  1 chips under every reply (A)   2 tap a hard word (A)   3 rest nudge (A, off unless switched on)
  *  4 night dimming (A)             5 remind me (A: pill + list)   7 pinned summary (A: strip that opens out)
  * (6 allowance forecast, look B, lives in usage.js.)
@@ -202,7 +202,7 @@ bind('rest-min', 'rest-min', '40', false);
 bind('night-toggle', 'night-on', '0', true);
 bind('night-from', 'night-from', '22:00', false);
 bind('night-to', 'night-to', '07:00', false);
-every(30000, () => { checkRest(); checkNight(); });   // my88: rests while haAi is not on screen (my115: shared timer)
+every(30000, () => { checkRest(); checkNight(); });   // my88: rests while Alf Ai is not on screen (my115: shared timer)
 document.addEventListener('visibilitychange', () => { if (!document.hidden) checkNight(); });   // my88
 checkNight();
 

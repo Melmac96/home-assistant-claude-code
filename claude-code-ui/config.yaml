@@ -1,5 +1,5 @@
-name: "haAi"
-version: "1.17.0-my167"
+name: "Alf Ai"
+version: "1.17.0-my168"
 slug: "my-claude-code-ui"
 description: "Claude Code in your browser with Home Assistant integration and mobile-friendly chat UI."
 url: "https://github.com/Melmac96/home-assistant-claude-code"
@@ -13,7 +13,7 @@ ingress_port: 7681
 ports:
   7682/tcp: 7682
 ports_description:
-  7682/tcp: "haAi app direct port (needs a paired device)"
+  7682/tcp: "Alf Ai app direct port (needs a paired device)"
 panel_icon: mdi:creation
 homeassistant_api: true
 auth_api: true
@@ -51,7 +51,7 @@ backup_exclude:
   - "esphome/venv/**"
   - ".local/share/uv"
   - ".local/share/uv/**"
-  # haAi: rebuildable tools (opencode/tools/restore_chat_tools.sh puts both back)
+  # Alf Ai: rebuildable tools (opencode/tools/restore_chat_tools.sh puts both back)
   - "android-sdk"
   - "android-sdk/**"
   - "translator/venv"

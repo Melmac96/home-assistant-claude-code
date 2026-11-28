@@ -4,9 +4,9 @@
  * 18 separate timers running all the time).
  *
  *   mk(tag, cls, text)        a new element
- *   wsSend(obj)               sends to haAi; true when it went, false with no link (never throws)
+ *   wsSend(obj)               sends to Alf Ai; true when it went, false with no link (never throws)
  *   toast(text, ms)           a small note at the bottom that goes by itself (tap to close)
- *   every(ms, fn, hidden)     runs fn about every ms; while haAi is not on screen it rests unless hidden = true
+ *   every(ms, fn, hidden)     runs fn about every ms; while Alf Ai is not on screen it rests unless hidden = true
  */
 import { S } from './state.js';
 

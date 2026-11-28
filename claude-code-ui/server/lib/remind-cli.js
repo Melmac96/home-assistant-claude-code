@@ -1,4 +1,4 @@
-// my45: command line for Claude to set / list / remove haAi reminders (UK time).  node remind-cli.js "2026-11-09 15:00" "take the tablet"
+// my45: command line for Claude to set / list / remove Alf Ai reminders (UK time).  node remind-cli.js "2026-11-09 15:00" "take the tablet"
 import { readFileSync, writeFileSync, renameSync } from 'fs';
 import { randomBytes } from 'crypto';
 const FILE = '/data/haai-reminders.json';

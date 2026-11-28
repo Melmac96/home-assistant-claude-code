@@ -1,5 +1,5 @@
 /*
- * my47: haAi batch 3 (user picks BAAA, test page batch3-looks.html, 2026-11-09). Phone app v14 does the Android side.
+ * my47: Alf Ai batch 3 (user picks BAAA, test page batch3-looks.html, 2026-11-09). Phone app v14 does the Android side.
  *  - Conversation mode (A): you speak, it sends, Claude answers aloud, then it listens again. Needs the phone app (voices).
  *  - Camera with a circle (A): photo from the app, drag to circle the part, Send.
  *  - Look at my screen (A): choose a screen, the server takes its picture and adds it to your message.
@@ -80,7 +80,7 @@ window.haaiListenEnd = (err) => {
 convBtn.onclick = (e) => { e.preventDefault(); if (on) { endConv(''); return; } on = true; convBtn.classList.add('on'); conv.classList.remove('hidden'); listen(); };
 cEnd.onclick = (e) => { e.preventDefault(); endConv('Conversation ended.'); };
 
-// ── Home-screen Talk button / tile: open haAi already listening ──────────────
+// ── Home-screen Talk button / tile: open Alf Ai already listening ──────────────
 window.haaiTalk = () => { if (mic && !mic.classList.contains('on')) mic.click(); };
 
 // ── Camera with a circle ─────────────────────────────────────────────────────

@@ -197,7 +197,7 @@ export function onQuickMessage(msg) {
       if (!messagesEl.children.length || document.getElementById('quick-tiles')) showQuickJobs();
       break;
     case 'waiting': drawWaiting(msg.list || []); break;
-    case 'self_update': {   // my33: only there while haAi has an update waiting
+    case 'self_update': {   // my33: only there while Alf Ai has an update waiting
       const btn = document.getElementById('update-btn');
       if (msg.url) btn.href = msg.url;
       btn.classList.toggle('hidden', !msg.available);

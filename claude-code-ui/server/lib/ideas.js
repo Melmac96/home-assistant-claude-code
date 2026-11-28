@@ -1,8 +1,8 @@
 /*
- * my59: the haAi ideas list inside haAi (user 2026-11-09, ideas-lists page plan).
+ * my59: the Alf Ai ideas list inside Alf Ai (user 2026-11-09, ideas-lists page plan).
  * Uses the same helper as the Companion app page: /config/opencode/tools/ideas_lists.py (backup before every write,
  * Remove moves the item to opencode/ideas-removed.md). Only the 'haai' list is reachable from here.
- * my115 (Michael C, 15 Nov): the helper runs without freezing haAi (it held every chat up to 20 s), and a helper that
+ * my115 (Michael C, 15 Nov): the helper runs without freezing Alf Ai (it held every chat up to 20 s), and a helper that
  * fails says so instead of quietly showing the old list.
  */
 import { execFile } from 'child_process';

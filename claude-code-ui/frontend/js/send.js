@@ -1,10 +1,10 @@
 /*
- * my115 (Michael C, 15 Nov 2026): the one way a message goes to haAi, for the Send button AND every button that
+ * my115 (Michael C, 15 Nov 2026): the one way a message goes to Alf Ai, for the Send button AND every button that
  * sends for him (quick jobs, answers, Remember, I'm back, Lots to send, Broke a rule, cards, waiting ticks).
  *
  *  - Every message carries a receipt number. The server answers "got it" at once. If no answer comes within
  *    8 seconds, or the link drops first, the message is put in the "Waiting to send" list and goes again by itself
- *    when haAi is back (the server ignores a copy it already has, so nothing is sent twice).
+ *    when Alf Ai is back (the server ignores a copy it already has, so nothing is sent twice).
  *  - A button that sends for him never touches what he is typing.
  *  - With no link, or while a start-up pop-up is open, a button's message waits instead of being thrown away, and
  *    the button is told it did not go yet (callers only change their own state when it really went).

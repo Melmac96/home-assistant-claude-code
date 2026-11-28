@@ -5,7 +5,7 @@
  *  H10 dated checks (Look B): Waiting-list lines with show_from become "Checks for today" once due; a line's
  *      optional `check` (a Home Assistant template) is worked out first, so he only has to agree.
  *  H11 next thing to expire (Look B): one line in the morning brief, from /config/opencode/expiry.json.
- *  H12 haAi checks itself (Look A): free-mode switch, phone tools (adb), backup size, shown under the heart.
+ *  H12 Alf Ai checks itself (Look A): free-mode switch, phone tools (adb), backup size, shown under the heart.
  *  H17 a job at a set time (Look B): Claude sets it with timedjob-cli.js and writes ⟦TIMED|…⟧ (card with Cancel).
  */
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'fs';
@@ -141,7 +141,7 @@ export function nextExpiry(now = Date.now()) {
   return { text, soon: n.days < 7 };
 }
 
-// ── H12 haAi checks itself ───────────────────────────────────────────────────
+// ── H12 Alf Ai checks itself ───────────────────────────────────────────────────
 const BACKUP_LIMIT_GB = 5, BACKUP_WARN_GB = 4.5;
 let self = [];
 export const getHaaiChecks = () => self;
@@ -183,8 +183,8 @@ export function startMy79() {
 
 export function my79Prompt() {
   return [
-    'AT A SET TIME (haAi): when Michael asks for a job at a time ("at 3pm check the Toilet humidity"), first run `date` for the UK time, then run exactly: node /opt/server/lib/timedjob-cli.js "YYYY-MM-DD HH:MM" "the job written out in full so a fresh reply can do it alone" (UK time, 24-hour, future). If it prints OK with an id, write ⟦TIMED|that id|the time in plain words, e.g. 15:00 UK time today|the job in one short line⟧ (the card has Cancel). Never claim it is set if it failed.',
-    'DATED CHECKS (haAi): a check that can only be done on a later day goes on /config/opencode/waiting-for-you.json with show_from "YYYY-MM-DD HH:MM" (UK). When Home Assistant itself can answer it, add "check": a template that prints one short plain answer ending in ✓ or ✗ (e.g. went up 1.2 kWh ✓); haAi works it out and he just agrees.',
-    'RULE CLASH (haAi): in the weekly checks, for each pair of his rules that say different things write ⟦CLASH|rule 1 in his words, short|rule 2 in his words, short|where they are⟧ (Keep rule 1 / Keep rule 2 / Both buttons); if none, say "No rule clashes found".',
+    'AT A SET TIME (Alf Ai): when Michael asks for a job at a time ("at 3pm check the Toilet humidity"), first run `date` for the UK time, then run exactly: node /opt/server/lib/timedjob-cli.js "YYYY-MM-DD HH:MM" "the job written out in full so a fresh reply can do it alone" (UK time, 24-hour, future). If it prints OK with an id, write ⟦TIMED|that id|the time in plain words, e.g. 15:00 UK time today|the job in one short line⟧ (the card has Cancel). Never claim it is set if it failed.',
+    'DATED CHECKS (Alf Ai): a check that can only be done on a later day goes on /config/opencode/waiting-for-you.json with show_from "YYYY-MM-DD HH:MM" (UK). When Home Assistant itself can answer it, add "check": a template that prints one short plain answer ending in ✓ or ✗ (e.g. went up 1.2 kWh ✓); Alf Ai works it out and he just agrees.',
+    'RULE CLASH (Alf Ai): in the weekly checks, for each pair of his rules that say different things write ⟦CLASH|rule 1 in his words, short|rule 2 in his words, short|where they are⟧ (Keep rule 1 / Keep rule 2 / Both buttons); if none, say "No rule clashes found".',
   ].join(' ');
 }

@@ -1,5 +1,5 @@
 /*
- * my104 (Michael 15 Nov, mock-up www/my-claude-code-ui/haai-tv-mock.html): haAi on the HA Shield TV.
+ * my104 (Michael 15 Nov, mock-up www/my-claude-code-ui/haai-tv-mock.html): Alf Ai on the HA Shield TV.
  * Only on a TV (the Shield's browser says "SHIELD Android TV"); phones and tablets are not touched.
  * ?tvlayout=1 / ?tvlayout=0 forces it on or off on any screen (kept on that screen).
  *  - no top buttons; one thin top line: the star stays still, everything else scrolls slowly right to left:
@@ -7,7 +7,7 @@
  *  - the reply buttons (Broke a rule, Explain it, Another way, speaker, star, time) on ONE line
  *  - the whole width; his own messages across the whole width with the blue lines above and below
  *  - typing box with no buttons; a button shows only while its feature is on (green Done for Lots to send)
- *  - white text becomes the normal haAi grey
+ *  - white text becomes the normal Alf Ai grey
  */
 import { S } from './state.js';
 import { mk } from './util.js';   // my115: shared helpers

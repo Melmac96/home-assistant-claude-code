@@ -1,14 +1,14 @@
 /*
- * my122 (Michael 2026-11-15, REPLACES the 95% hold below): 75% is only a WARNING, never a stop. haAi still moves a chat between the
+ * my122 (Michael 2026-11-15, REPLACES the 95% hold below): 75% is only a WARNING, never a stop. Alf Ai still moves a chat between the
  * paid accounts by itself, but always to the one that keeps all saved accounts as equal as possible (5-hour AND 7-day left, and when each
  * resets). When EVERY account is at 75% or more it never moves or holds: it shows a red warning (cycle_warn) with all the figures
  * and a recommendation of which account to go over 75% on. No carry on / stop any more.
  * my90 (Michael 2026-11-13): all saved Claude Pro accounts (four since 2026-11-21) take turns by themselves.
  *  - The account whose 5-HOUR allowance resets soonest is used first (an account with no 5 hours running counts last).
- *  - my95 (Michael 2026-11-13): a reply is never stopped part-way just to move. Before each reply haAi checks whether
+ *  - my95 (Michael 2026-11-13): a reply is never stopped part-way just to move. Before each reply Alf Ai checks whether
  *    the account would go past 95% during it (estimate = the most any of the last 5 replies used, at least 3%);
  *    if so the reply starts on the next soonest account instead. 95% is only the safety net while a reply runs.
- *  - If no account has room for the next reply, haAi STOPS and tells him; he picks Carry on or Wait.
+ *  - If no account has room for the next reply, Alf Ai STOPS and tells him; he picks Carry on or Wait.
  *  - Carry on lets the others go up to their limit, but the MAIN account never goes past 95% of its 5 hours.
  *  - Only the 5-hour allowance counts for this (his Q3 B); the weekly one is shown and forecast, not used to skip.
  *  - A pick in the Accounts menu is used first while it is under its limit.
@@ -204,7 +204,7 @@ export function holdBigChat(email, tokens, saved = null) {
   return true;
 }
 
-/** my123 (Michael 2026-11-15): he picked an account while haAi was busy: the switch happens right after the current turn. { id, email, at } */
+/** my123 (Michael 2026-11-15): he picked an account while Alf Ai was busy: the switch happens right after the current turn. { id, email, at } */
 export const getPending = () => cycleState().pending || null;
 export const setPending = (p) => setState({ pending: p ? { id: p.id, email: p.email, at: Date.now() } : null });
 

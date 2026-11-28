@@ -131,8 +131,8 @@ export function isNoResponsePlaceholder(ev) {
   return text === 'No response requested.' && m.content.every((b) => b && b.type === 'text');
 }
 
-// my101: the note haAi adds to a message sent while Claude is still working (run-query.js ADD_NOTE) is for Claude only
-export const ADD_NOTE = '\n\n[haAi note: Michael sent this while you were still working. Do NOT stop or drop the job you are doing: carry on with it to the end. Read this message at once in case it is relevant to that job (it may change it), and use it if so; anything else in it you answer after the job. The program may also cut your turn short now and show him nothing: if it does, your NEXT reply FIRST tells him in full what you had done so far and any question still waiting (his marker layout), THEN carries on with the unfinished job without waiting to be told, THEN answers this message.]';
+// my101: the note Alf Ai adds to a message sent while Claude is still working (run-query.js ADD_NOTE) is for Claude only
+export const ADD_NOTE = '\n\n[Alf Ai note: Michael sent this while you were still working. Do NOT stop or drop the job you are doing: carry on with it to the end. Read this message at once in case it is relevant to that job (it may change it), and use it if so; anything else in it you answer after the job. The program may also cut your turn short now and show him nothing: if it does, your NEXT reply FIRST tells him in full what you had done so far and any question still waiting (his marker layout), THEN carries on with the unfinished job without waiting to be told, THEN answers this message.]';
 const dropNote = (t) => (typeof t === 'string' && t.endsWith(ADD_NOTE) ? t.slice(0, -ADD_NOTE.length) : t);
 
 export function lineToItems(line, toolNames = new Map()) {
@@ -298,7 +298,7 @@ function findTitle(body, whole) {
       if (isHarnessEcho(text) || parseTaskNotification(text)) continue;
       let t = (text || '').replace(/\s+/g, ' ').trim();
       if (!t) continue;
-      // my134: a chat haAi moved on by itself starts "Continue this job: <job name> Read the notes at ..."; the title is the job name
+      // my134: a chat Alf Ai moved on by itself starts "Continue this job: <job name> Read the notes at ..."; the title is the job name
       const cj = t.match(/^Continue this job:\s*(.*?)(?:\s*Read the notes at\b.*)?$/i);
       if (cj) { t = cj[1].replace(/…+$/, '').replace(/\s*Read the note\S*$/i, '').trim() || t; }
       const shown = t.length > 80 ? t.slice(0, 80) + '…' : t;

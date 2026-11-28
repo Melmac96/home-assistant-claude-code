@@ -1,5 +1,5 @@
 /*
- * haAi (my24): the pop-up inside Home Assistant (look A). When haAi is shown in the small card under the
+ * Alf Ai (my24): the pop-up inside Home Assistant (look A). When Alf Ai is shown in the small card under the
  * Home Assistant top bar (address ends ?embed=1), the page around it sends which page and device the user
  * is on. That is added as ONE line in front of the message so Claude knows where he is.
  * Only messages from the parent page on the SAME origin are believed.

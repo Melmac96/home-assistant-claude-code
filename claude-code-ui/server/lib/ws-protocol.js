@@ -525,7 +525,7 @@ const handlers = {
   prefs_set(_ws, msg) { broadcast({ type: 'prefs', ...setPrefs(msg) }); },   // my41
   star_add(_ws, msg) { broadcast({ type: 'stars', list: extras.addStar(msg, runtime.activeSessionId) }); },   // my40
   star_remove(_ws, msg) { broadcast({ type: 'stars', list: extras.removeStar(msg.id) }); },
-  async ideas_get(ws) { send(ws, { type: 'ideas', ...(await ideasList()) }); },   // my59 (my115: no longer freezes haAi)
+  async ideas_get(ws) { send(ws, { type: 'ideas', ...(await ideasList()) }); },   // my59 (my115: no longer freezes Alf Ai)
   async ideas_op(_ws, msg) { broadcast({ type: 'ideas', ...(await ideasOp(msg)) }); },
   async refresh_screens(ws) { send(ws, { type: 'refresh_result', ...(await extras.refreshScreens()) }); },
   async quota_get(ws, msg) { send(ws, { type: 'quota', ...(await extras.getQuota(!!msg.force)) }); },
@@ -608,7 +608,7 @@ const handlers = {
     ws.visible = !!msg.visible;
   },
 
-  // haAi (my23): device pairing. ONLY from the ingress port (inside Home Assistant); never from a paired device.
+  // Alf Ai (my23): device pairing. ONLY from the ingress port (inside Home Assistant); never from a paired device.
   pair_start(ws) {
     if (ws.direct) return;
     send(ws, { type: 'pair_code', ...deviceAuth.startPairing() });
@@ -684,11 +684,11 @@ export function attach(wss) {
       }
       const failed = (e) => {
         log('ERROR', `handling ${msg.type} failed: ${e?.message || e}`);
-        if (msg.type === 'prompt') { send(ws, { type: 'error', message: `haAi could not take that message: ${e?.message || e}. Send it again.` }); send(ws, { type: 'run_idle', chat: ws.chat || null }); }
+        if (msg.type === 'prompt') { send(ws, { type: 'error', message: `Alf Ai could not take that message: ${e?.message || e}. Send it again.` }); send(ws, { type: 'run_idle', chat: ws.chat || null }); }
       };
       try {
         const slot = chats.get(ws.chat);
-        // my58: run for the chat this browser is looking at. my115: async handlers are caught too (they crashed haAi)
+        // my58: run for the chat this browser is looking at. my115: async handlers are caught too (they crashed Alf Ai)
         const r = slot ? inChat(slot, () => handler(ws, msg)) : handler(ws, msg);
         if (r && typeof r.catch === 'function') r.catch(failed);
       } catch (e) { failed(e); }

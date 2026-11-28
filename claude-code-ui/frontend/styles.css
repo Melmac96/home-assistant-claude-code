@@ -1073,7 +1073,7 @@ pre:hover > .copy-btn, .copy-btn:focus { opacity: 1; }
 .send-btn:disabled { opacity: 0.35; cursor: not-allowed; }
 .send-btn.stop { background: #614644; }
 .send-btn.stop:hover { background: #7c5855; }
-.send-btn.add { background: #8aa4b5; color: #0a0c0e; }   /* my26 Add button, haAi blue */
+.send-btn.add { background: #8aa4b5; color: #0a0c0e; }   /* my26 Add button, Alf Ai blue */
 .answer-bar { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; padding-top: 8px; border-top: 1px solid #596a75; }
 .answer-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .answer-label { color: #8aa4b5; font-weight: 600; min-width: 2.2em; }

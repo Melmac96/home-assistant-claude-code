@@ -1,6 +1,6 @@
 /*
- * my49: haAi batch 5, server side of "Quiet while you sleep" (user look B, test page batch5-looks.html, 2026-11-09).
- * While Sleep as Android is on, haAi's pushes are held (nothing buzzes). A small pill on the page counts them and
+ * my49: Alf Ai batch 5, server side of "Quiet while you sleep" (user look B, test page batch5-looks.html, 2026-11-09).
+ * While Sleep as Android is on, Alf Ai's pushes are held (nothing buzzes). A small pill on the page counts them and
  * "Show now" lists them. When you get up the pill stays until you clear it. The chat itself is never held.
  */
 import { SUPERVISOR_URL } from './config.js';

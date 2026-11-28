@@ -1,5 +1,5 @@
 /*
- * my48: haAi batch 4 (user picks AAABA, test page batch4-looks.html, 2026-11-09). Server side of "Overnight jobs" (look A):
+ * my48: Alf Ai batch 4 (user picks AAABA, test page batch4-looks.html, 2026-11-09). Server side of "Overnight jobs" (look A):
  *  jobs saved for tonight wait in /data/haai-overnight.json and start one at a time once Sleep as Android has been on for 30 minutes
  *  (so the bedtime routine has finished). They run in the current chat, headless, like auto-continue. The morning brief counts them.
  */

@@ -1,7 +1,7 @@
 /*
  * my87 (Michael 2026-11-12, app check Q3 A): Claude moves a long job on to a NEW chat by itself, no input from him.
  *   Claude runs:  node /opt/server/lib/nextchat-cli.js "what the next chat must do, written out in full"
- * When the chat that asked has finished its reply, haAi writes the handover note for it (as the New chat card does),
+ * When the chat that asked has finished its reply, Alf Ai writes the handover note for it (as the New chat card does),
  * starts that same chat fresh (same colour; the account is picked as for any new chat, my83) and sends
  * "Continue this job: ..." with the note and the job. One waiting request at a time, at most 12 a day,
  * dropped after 3 hours or if he starts a new chat there himself.
@@ -12,14 +12,14 @@
  * at most 20 a day. Not in Free mode.
  * my100 (Michael 14 Nov, his rule 'LONG CHATS MOVE BY THEMSELVES, ALWAYS, NO DAILY LIMIT'): no daily cap on either
  *   move (the 20-a-day cap silently kept long chats from 18:48 UK). Only the one-try-per-chat loop guard stays, and
- *   when it (or a failed move) keeps a long chat, haAi TELLS him instead of keeping it quietly. A long chat whose
- *   last reply was cut short (an error, not his own Stop and not an account limit that haAi resumes) moves too.
+ *   when it (or a failed move) keeps a long chat, Alf Ai TELLS him instead of keeping it quietly. A long chat whose
+ *   last reply was cut short (an error, not his own Stop and not an account limit that Alf Ai resumes) moves too.
  * my110 (Michael 15 Nov, 'never move to a new chat before I have answered'): neither move happens while the chat's last
  *   reply holds a question waiting for him (slot.asks). After he answers and that reply has finished, the move carries
  *   the question and his answer word for word, so the new chat simply carries on as if it were the same chat.
- * my113 (Michael 15 Nov, the chat that reached 219k): (1) after a haAi restart (an install) the chat's size and
+ * my113 (Michael 15 Nov, the chat that reached 219k): (1) after a Alf Ai restart (an install) the chat's size and
  *   'last reply finished' were forgotten until the next reply, so the move missed its chance. Now they are read back
- *   from the chat's own file (with any question still waiting) the first time haAi looks at that chat after a restart.
+ *   from the chat's own file (with any question still waiting) the first time Alf Ai looks at that chat after a restart.
  *   (2) a chat past 150k moves AS SOON AS he answers a question: his answer is not run in the long chat; the new chat
  *   gets the question and his answer word for word and acts on it, so a run of questions can no longer keep it growing.
  * my94: both moves also carry every question still waiting in the old chat (handover.js openQuestionsText). The page's "nearly full" pop-up and warnings are gone; the colour bar stays.
@@ -43,7 +43,7 @@ export const AUTO_TOKENS = 150000;   // my91: same 150k as the chat colour bar
 const AUTO_FILE = '/data/haai-automove.json';
 const readAuto = () => { const j = cachedJson(AUTO_FILE, null); return j && Array.isArray(j.tried) ? j : { tried: [], log: [] }; };
 const saveAuto = (j) => saveJson(AUTO_FILE, j, true);
-const RUNNING_MAX_MS = 15 * 60 * 1000;   // my115: a move still 'running' after this long was cut off (haAi restarted part-way)
+const RUNNING_MAX_MS = 15 * 60 * 1000;   // my115: a move still 'running' after this long was cut off (Alf Ai restarted part-way)
 const ASK_WAIT_MAX_MS = 24 * 3600 * 1000;   // my115: a request whose chat waits on his answer still expires after a day
 
 function pickSlot() {   // the chat that is working now (the one whose Claude ran the command); else the chat last looked at
@@ -87,7 +87,7 @@ async function moveOn(slot, nextStep, why, ans = null) {
   await inChat(slot, async () => {
     const id = runtime.activeSessionId;
     const title = ((id && sessionTitle(id)) || 'Chat').replace(/^Continue this job:\s*/, '');
-    broadcast({ type: 'handover_status', text: why === 'auto' ? 'This chat has passed 150k, so haAi is moving it to a new chat by itself…' : 'Moving this job to a new chat by itself…' });
+    broadcast({ type: 'handover_status', text: why === 'auto' ? 'This chat has passed 150k, so Alf Ai is moving it to a new chat by itself…' : 'Moving this job to a new chat by itself…' });
     let items = [];
     try { items = id ? parseSession(id) : []; } catch (e) { log('WARN', `my87: could not read the old chat: ${e?.message || e}`); }   // my115: read once
     const last = why === 'auto' && id ? lastReply(id, items) : '';
@@ -99,10 +99,10 @@ async function moveOn(slot, nextStep, why, ans = null) {
     broadcast({ type: 'sessions', sessions: listSessions(), activeId: null });
     hooks.changed();
     const text = ans
-      ? `Continue this job: ${title}\n\nRead the notes at ${file}, then carry on from where we left off. [haAi moved this chat to a new one by itself because the old chat passed 150k tokens, straight after Michael answered your question (my113): no greeting.]\n\nTHE QUESTION YOU ASKED IN THE OLD CHAT (he has answered it now, never ask it again):\n${ans.q || '(could not be read: use the notes)'}\n\nHIS ANSWER, WORD FOR WORD:\n${ans.answer}\n\nNEXT STEP:\nAdd one short line at the top saying haAi moved to a new chat because the old one was long, then act on his answer exactly as the old chat would have done, and reply as usual.` + (waitingQs ? waitingQs + '\n(The question he has just answered above is NOT waiting any more: leave it out. Show only any others, once, in one block at the end.)' : '')
+      ? `Continue this job: ${title}\n\nRead the notes at ${file}, then carry on from where we left off. [Alf Ai moved this chat to a new one by itself because the old chat passed 150k tokens, straight after Michael answered your question (my113): no greeting.]\n\nTHE QUESTION YOU ASKED IN THE OLD CHAT (he has answered it now, never ask it again):\n${ans.q || '(could not be read: use the notes)'}\n\nHIS ANSWER, WORD FOR WORD:\n${ans.answer}\n\nNEXT STEP:\nAdd one short line at the top saying Alf Ai moved to a new chat because the old one was long, then act on his answer exactly as the old chat would have done, and reply as usual.` + (waitingQs ? waitingQs + '\n(The question he has just answered above is NOT waiting any more: leave it out. Show only any others, once, in one block at the end.)' : '')
       : why === 'auto'
-      ? `Continue this job: ${title}\n\nRead the notes at ${file}, then carry on from where we left off. [haAi moved this chat to a new one by itself because the old chat passed 150k tokens, as Michael asked (my91): no greeting.]\n\nNEXT STEP:\nThe old chat had just finished a reply, and the move took it off Michael's screen, so he may not have read it. Read the notes, then write that last reply again IN FULL (keep its layout and any question with its markers exactly as they were, but leave out any DONE, TIMED or PIN card lines so they are not shown twice), and add one short line at the top saying haAi moved to a new chat because the old one was long. Then stop and wait for his answer. Do not start new work and do not redo anything already done.\n\nLAST REPLY IN THE OLD CHAT:\n${last || '(could not be read: use the notes)'}` + answered + (waitingQs ? waitingQs + '\n(The last reply above may hold one of these questions: show it once, in the same single block.)' : '')
-      : `Continue this job: ${title}\n\nRead the notes at ${file}, then carry on from where we left off. [haAi started this new chat by itself, as Michael asked (my87): no greeting.]\n\nNEXT STEP:\n${nextStep}` + answered + (waitingQs ? waitingQs + '\n(Do the next step only if it does not depend on those answers; otherwise stop and wait for them.)' : '');
+      ? `Continue this job: ${title}\n\nRead the notes at ${file}, then carry on from where we left off. [Alf Ai moved this chat to a new one by itself because the old chat passed 150k tokens, as Michael asked (my91): no greeting.]\n\nNEXT STEP:\nThe old chat had just finished a reply, and the move took it off Michael's screen, so he may not have read it. Read the notes, then write that last reply again IN FULL (keep its layout and any question with its markers exactly as they were, but leave out any DONE, TIMED or PIN card lines so they are not shown twice), and add one short line at the top saying Alf Ai moved to a new chat because the old one was long. Then stop and wait for his answer. Do not start new work and do not redo anything already done.\n\nLAST REPLY IN THE OLD CHAT:\n${last || '(could not be read: use the notes)'}` + answered + (waitingQs ? waitingQs + '\n(The last reply above may hold one of these questions: show it once, in the same single block.)' : '')
+      : `Continue this job: ${title}\n\nRead the notes at ${file}, then carry on from where we left off. [Alf Ai started this new chat by itself, as Michael asked (my87): no greeting.]\n\nNEXT STEP:\n${nextStep}` + answered + (waitingQs ? waitingQs + '\n(Do the next step only if it does not depend on those answers; otherwise stop and wait for them.)' : '');
     slot.moving = false;   // the new chat's first message must start a run, not be kept
     // my115: wait for the run and check it really started; a move that never started is reported, never logged as done.
     started = await runner({ readyState: 3 }, { text: text + extraText(slot), permissionMode: DEFAULT_PERMISSION_MODE, synthetic: true });
@@ -194,7 +194,7 @@ async function tick() {
   const now = Date.now();
   // my115: a move left 'running' by a restart part-way is closed off, so it can never block the moves for ever
   if (j && j.status === 'running' && now - (j.startedAt || j.at || 0) > RUNNING_MAX_MS) {
-    j.status = 'failed'; j.error = 'cut off part-way (haAi restarted?)'; save(j);
+    j.status = 'failed'; j.error = 'cut off part-way (Alf Ai restarted?)'; save(j);
     log('WARN', 'my87: a next-chat move was left running part-way; closed it off');
     broadcast({ type: 'handover_status', text: 'A move to a new chat was cut off part-way. Nothing was lost: tap New chat if this chat is long.' });
     return;
@@ -271,11 +271,11 @@ export function startMy87(run) {
       if (Date.now() - lastTickErr < 60000) return;
       lastTickErr = Date.now();
       log('ERROR', `my87: move check failed: ${String(e?.message || e).slice(0, 200)}`);
-      broadcast({ type: 'handover_status', text: 'haAi could not check whether this chat should move to a new one. If it is long, tap New chat.' });
+      broadcast({ type: 'handover_status', text: 'Alf Ai could not check whether this chat should move to a new one. If it is long, tap New chat.' });
     });
   }, 2000);
 }
 
 export function my87Prompt() {
-  return 'NEXT CHAT BY ITSELF (haAi my87): when a long job is split into parts and Michael said to move to new chats by yourself, finish this part (bookkeeping first), then run exactly: node /opt/server/lib/nextchat-cli.js "the next part written out in full so a fresh chat can do it alone" and, if it prints OK, write your report as usual and say in one line that the next part starts in a fresh chat by itself. haAi waits until your reply is finished, saves the notes and starts the new chat. Only when he asked for it; never for a single short job.';
+  return 'NEXT CHAT BY ITSELF (Alf Ai my87): when a long job is split into parts and Michael said to move to new chats by yourself, finish this part (bookkeeping first), then run exactly: node /opt/server/lib/nextchat-cli.js "the next part written out in full so a fresh chat can do it alone" and, if it prints OK, write your report as usual and say in one line that the next part starts in a fresh chat by itself. Alf Ai waits until your reply is finished, saves the notes and starts the new chat. Only when he asked for it; never for a single short job.';
 }

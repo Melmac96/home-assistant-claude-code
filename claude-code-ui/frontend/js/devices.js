@@ -1,6 +1,6 @@
 /*
- * haAi (my23): Settings > Paired devices. Makes the 6-digit pairing code and lists/removes paired devices.
- * Only works when haAi is opened through Home Assistant; the direct port (7682) hides this section.
+ * Alf Ai (my23): Settings > Paired devices. Makes the 6-digit pairing code and lists/removes paired devices.
+ * Only works when Alf Ai is opened through Home Assistant; the direct port (7682) hides this section.
  */
 import { S } from './state.js';
 const sec = document.getElementById('pair-section');

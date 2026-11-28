@@ -134,7 +134,7 @@ export async function runQuery(ws, msg) {
   } catch (e) {
     const m = String(e?.message || e);
     log('ERROR', `my115: runQuery failed before or outside the run: ${m}`);
-    try { broadcast({ type: 'error', message: `haAi could not send that message: ${m}. Nothing was lost: send it again.`, chat: slotNow().id }); } catch {}
+    try { broadcast({ type: 'error', message: `Alf Ai could not send that message: ${m}. Nothing was lost: send it again.`, chat: slotNow().id }); } catch {}
     try { broadcast({ type: 'run_idle', chat: slotNow().id }); } catch {}
     return false;
   }
@@ -147,7 +147,7 @@ function notStarted(slot) {
 }
 
 async function runQueryInner(ws, { text, permissionMode, model, effort, add, autoAttempts = 0, synthetic = false }) {
-  // my124: a chat haAi starts by itself (moved chat, saved job, overnight job) carries no model or effort, so it opened on
+  // my124: a chat Alf Ai starts by itself (moved chat, saved job, overnight job) carries no model or effort, so it opened on
   // 'default'. It now uses his saved choice (the same one the typing box shows). 'latest-sonnet' is the page's own label, so it is 'sonnet' here.
   if (synthetic && !model) { const pf = getPrefs(); model = pf.model === 'latest-sonnet' ? 'sonnet' : pf.model; if (!effort) effort = pf.effort; }
   // my26: the Add button. A message sent WHILE a turn is running goes into that same
@@ -196,7 +196,7 @@ async function runQueryInner(ws, { text, permissionMode, model, effort, add, aut
   }
 
   // my113: a chat past 150k moves the moment he answers a question (the new chat gets the question and his answer)
-  // my115: never for haAi's own messages (a timed job is not his answer)
+  // my115: never for Alf Ai's own messages (a timed job is not his answer)
   if (autoAttempts === 0 && !synthetic && await moveOnAnswer(slotNow(), text)) return true;
 
   abortActive();
@@ -267,7 +267,7 @@ async function runQueryInner(ws, { text, permissionMode, model, effort, add, aut
       broadcast({ type: 'cycle_stop', text: acct.stop, chat: slot.id });
       // my115: his message is kept: it goes back into the typing box so he never has to type it again.
       if (!synthetic && autoAttempts === 0) broadcast({ type: 'draft_back', text, chat: slot.id });
-      notify('stopped', { title: 'haAi stopped: accounts used up', message: acct.stop.slice(0, 200) });
+      notify('stopped', { title: 'Alf Ai stopped: accounts used up', message: acct.stop.slice(0, 200) });
       chatHooks.changed();
       return notStarted(slot);
     }
@@ -276,7 +276,7 @@ async function runQueryInner(ws, { text, permissionMode, model, effort, add, aut
   slot.account = acct.email;
   if (acct.free) slot.service = freeServiceText(acct.provider, acct.model);   // my78: named in its typing box
   slot.finishedUnseen = false;
-  if (!synthetic) slot.asks = false;   // my77: he has answered (my115: haAi's own messages never count as his answer)
+  if (!synthetic) slot.asks = false;   // my77: he has answered (my115: Alf Ai's own messages never count as his answer)
   slot.turnText = '';
   slot.lastText = '';   // my115: the last text block only, for the question check
   const opts = {
@@ -455,7 +455,7 @@ async function runQueryInner(ws, { text, permissionMode, model, effort, add, aut
       if (quiet >= BACKGROUND_QUIET_MAX_MS || total >= BACKGROUND_TOTAL_MAX_MS) {
         log('WARN', `my115: background wait ended after ${Math.round(total / 60000)} min (quiet ${Math.round(quiet / 60000)} min): ` +
           [...runtime.backgroundTasks.values()].map((t) => t.description).join(', '));
-        broadcast({ type: 'task_notice', status: 'stopped', summary: `A background job went quiet for ${Math.round(quiet / 60000)} minutes, so haAi stopped waiting for it. The chat is free again.`, chat: slot.id });
+        broadcast({ type: 'task_notice', status: 'stopped', summary: `A background job went quiet for ${Math.round(quiet / 60000)} minutes, so Alf Ai stopped waiting for it. The chat is free again.`, chat: slot.id });
         runtime.backgroundTasks = new Map();
         broadcast({ type: 'background_tasks', tasks: [] });
         channel.close();
@@ -738,7 +738,7 @@ async function runQueryInner(ws, { text, permissionMode, model, effort, add, aut
       notify('reply', { title: 'Claude finished', message: 'Your reply is ready.' });
     }
 
-    // my100: a reply cut short (error or no proper finish), not his own Stop and not a limit haAi resumes itself
+    // my100: a reply cut short (error or no proper finish), not his own Stop and not a limit Alf Ai resumes itself
     if (failed || !resultSeen) slot.lastOk = false;   // a reply with no proper finish is never 'ok' (not the one before it)
     slot.lastCut = !abortController.signal.aborted && !limitHit && !slot.cycleMove && !slot.lastOk && (failed || resultSeen || !!slot.turnText);
     slot.finishedUnseen = !abortController.signal.aborted && !failed;   // my58
@@ -772,14 +772,14 @@ async function runQueryInner(ws, { text, permissionMode, model, effort, add, aut
         // my115: if he (or anything else) started a run in this chat in the meantime, that run carries on instead.
         if (slot.query) { log('INFO', 'my90: account-move resume skipped, a new run already started'); return; }
         inChat(slot, () => runQuery({ readyState: 3 }, {
-          text: `(haAi: the account in use reached ${mv.used}% of its 5 hours, so haAi stopped your last reply part-way and moved this chat to another Claude account. Carry on with the same job exactly where you stopped. First check whether the last step finished, and redo it only if it did not.)`,
+          text: `(Alf Ai: the account in use reached ${mv.used}% of its 5 hours, so Alf Ai stopped your last reply part-way and moved this chat to another Claude account. Carry on with the same job exactly where you stopped. First check whether the last step finished, and redo it only if it did not.)`,
           permissionMode: permissionMode || DEFAULT_PERMISSION_MODE, model, effort, synthetic: true,
         }));
       }, 2000);
     } else if (slot.cycleStop) {
       const text = slot.cycleStop; slot.cycleStop = null;
       broadcast({ type: 'cycle_stop', text, chat: slot.id });
-      notify('stopped', { title: 'haAi stopped: accounts used up', message: text.slice(0, 200) });
+      notify('stopped', { title: 'Alf Ai stopped: accounts used up', message: text.slice(0, 200) });
     }
 
     if (limitHit && !abortController.signal.aborted) {

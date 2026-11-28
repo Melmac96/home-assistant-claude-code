@@ -37,7 +37,7 @@ export function goAway() {
   if (!S.isConnected) { appendInfoLine('No connection, so U decide was not sent. Try again when Alf Ai is back.'); return; }   // my115
   away = true; since = Date.now(); draw();
   wsSend({ type: 'away_set', on: true });
-  sendText("U decide: I'm going away from haAi for a while. Get on by yourself with jobs I have already said yes to, plus checks and tidy-ups (back up first). Anything new waits for me: list it in the I'm back report.");
+  sendText("U decide: I'm going away from Alf Ai for a while. Get on by yourself with jobs I have already said yes to, plus checks and tidy-ups (back up first). Anything new waits for me: list it in the I'm back report.");
 }
 back.onclick = () => {
   if (!S.isConnected) { appendInfoLine("No connection, so I'm back was not sent. Try again when Alf Ai is back."); return; }   // my115
