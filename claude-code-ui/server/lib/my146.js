@@ -38,12 +38,15 @@ export function answerTyped(msg) {
 }
 
 /** Called for each message he sends: the blocks that went with it are done; any others still waiting are added. */
-export function addWaitingAnswers(text, sentIds) {
+// my167 (Michael 28 Nov 2026, answers went to the wrong chat): only the blocks typed in THIS chat ride along; another
+// chat's blocks stay waiting for that chat's next message
+export function addWaitingAnswers(text, sentIds, chat = '') {
   let changed = false;
   for (const id of Array.isArray(sentIds) ? sentIds : []) if (waiting[String(id)]) { delete waiting[String(id)]; changed = true; }
   const now = Date.now();
   const parts = [];
   for (const [id, w] of Object.entries(waiting)) {
+    if (chat && w.chat && w.chat !== chat && now - w.at <= KEEP) continue;
     delete waiting[id]; changed = true;
     if (now - w.at > KEEP) continue;
     parts.push(`Your question${w.q ? ` starting "${w.q}"` : ''}:\n${w.lines.join('\n')}`);

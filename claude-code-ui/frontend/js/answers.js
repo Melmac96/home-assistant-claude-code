@@ -38,12 +38,15 @@ function tellHaai(id, now) {
     timers.delete(id);
     const b = live.get(id);
     if (!b || !S.ws || !S.isConnected) return;
-    try { S.ws.send(JSON.stringify({ type: 'answer_typed', qid: id, q: b.q, chat: (b.content.parentElement && b.content.parentElement.dataset.chat) || S.chat || '', lines: answerLines(b.usable, b.picks) })); } catch { /* sent again on the next keypress */ }
+    try { S.ws.send(JSON.stringify({ type: 'answer_typed', qid: id, q: b.q, chat: chatOf(b) || S.chat || '', lines: answerLines(b.usable, b.picks) })); } catch { /* sent again on the next keypress */ }
   };
   if (now) go(); else timers.set(id, setTimeout(go, 600));
 }
 const isOpen = (b) => b.send.isConnected && b.content.isConnected;
-const inThisChat = (b) => { if (!several()) return true; const c = b.content.parentElement && b.content.parentElement.dataset.chat; const id = S.renderChat || S.chat; return !c || !id || c === id; };
+// my167 (Michael 28 Nov 2026, answers went to the wrong chat): a question block belongs to the chat of the colour box it is in
+const chatOf = (b) => { const top = b.content.closest('#messages > [data-chat]'); return (top && top.dataset.chat) || (b.content.parentElement && b.content.parentElement.dataset.chat) || ''; };
+// my167: compare with the chat the message goes to (S.chat), never the chat drawn last (S.renderChat), so another chat's answers never ride along
+const inThisChat = (b) => { if (!several()) return true; const c = chatOf(b); const id = S.chat || S.renderChat; return !c || !id || c === id; };
 
 /** my146: answers picked or typed under questions on screen that have not been sent yet (for the normal Send). */
 export function waitingAnswers() {
@@ -166,6 +169,8 @@ export function enhanceQuestions(content) {
   send.onclick = () => {
     // my146: the normal Send now takes every waiting answer (this block and any other on screen) with it
     if (!answerLines(usable, picks).length) return;
+    // my167: the answers go to the chat that asked this question, whichever colour button was chosen for typing
+    if (several()) { const c = chatOf({ content }); if (c && c !== S.chat) window.dispatchEvent(new CustomEvent('haai-target', { detail: c })); }
     inputForm.dispatchEvent(new Event('submit'));
   };
 

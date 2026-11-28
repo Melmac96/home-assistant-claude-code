@@ -357,7 +357,7 @@ const handlers = {
     delete msg.attachments;   // do not carry the base64 payload any further
     if (!canStartRun()) { send(ws, { type: 'chat_limit', max: MAX_RUNNING, text: `${MAX_RUNNING} chats are already working. Wait for one to finish, or stop one, then send this again.` }); return; }
     // my146: answers he typed under a question that did not go with this message are added to it, never lost
-    msg.text = addWaitingAnswers(String(msg.text || ''), msg.answersSent);
+    msg.text = addWaitingAnswers(String(msg.text || ''), msg.answersSent, ws.chat || '');   // my167: this chat's blocks only
     delete msg.answersSent;
     // my136 (Michael B, 20 Nov 2026): a typed message can never abort a running turn by accident. If this chat's turn is
     // running but the screen did not flag the message "add" (its Working state was a moment behind), treat it as an add.

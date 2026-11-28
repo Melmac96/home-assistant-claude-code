@@ -214,6 +214,9 @@ function applyOnly() {
   }
 }
 
+// my167: an answer card's Send asks for its own chat first (answers.js), so his answer reaches the chat that asked
+window.addEventListener('haai-target', (e) => setTarget(e.detail));
+
 /** Choose which chat the next message goes to (the screen is not reloaded). */
 export function setTarget(id) {   // my115: every message also names its chat, so an offline switch can no longer misroute it
   if (!id || id === S.chat || !byId(id)) return;
