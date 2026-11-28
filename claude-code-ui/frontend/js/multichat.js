@@ -28,6 +28,7 @@ const toast = (text) => { const t = mk('div', 'guard-toast', text); t.onclick = 
 S.chat = S.chat || null;      // the chat the next message goes to
 S.chatList = [];
 S.chatsMax = 3;
+S.multiOff = false;   // my170: separate chats switched off for now (from the server)
 S.chatsWorking = 0;
 S.only = null;                // a chat shown by itself, or null = all chats together
 S.renderChat = null;          // the chat whose drawing values are in S right now
@@ -380,6 +381,7 @@ function renderMenu() {
     menu.append(b);
   };
   item('New chat here', 'Starts this chat again. The old one is kept in Previous chats.', true, '', () => openNewChat());
+  if (S.multiOff) { menu.append(mk('div', 'chat-note', 'Separate chats are switched off for now.')); return; }   // my170
   if (WIN) {   // my161: the 2nd and 3rd chats are the Alf Ai 2 and Alf Ai 3 apps
     for (const w of [1, 2, 3]) if (w !== WIN) item(`Open ${APPNAME(w)}`, S.chatList.some((c) => (c.win || 1) === w) ? 'Its chat is open there.' : 'Opens that app. It asks which account to use.', true, '',
       () => { if (!openWin(w)) toast(`${APPNAME(w)} is not on this device yet.`); });
@@ -479,7 +481,7 @@ export function onChatsMessage(msg) {
   switch (msg.type) {
     case 'chats': {
       const wasMerged = merged();
-      S.chatList = msg.list || []; S.chatsMax = msg.max || 3; S.chatsWorking = msg.working || 0;
+      S.chatList = msg.list || []; S.chatsMax = msg.max || 3; S.multiOff = !!msg.multiOff; S.chatsWorking = msg.working || 0;
       if (msg.accts) S.winAccts = msg.accts;   // my161
       if (msg.viewing) S.chat = msg.viewing;
       else if (!S.chat && S.chatList.length) S.chat = S.chatList[0].id;
@@ -515,14 +517,14 @@ export function askNewChat() {
   return new Promise((resolve) => {
     const wrap = mk('div', 'permission-overlay chat-ask'); const card = mk('div', 'permission-card confirm-card');
     const head = mk('div', 'card-head'); head.append(mk('h3', 'perm-title', 'This chat is still working')); card.append(head);
-    card.append(mk('p', 'confirm-body', S.chatsWorking >= S.chatsMax
+    card.append(mk('p', 'confirm-body', S.multiOff ? 'Separate chats are switched off for now. You can stop this one and start a new chat.' : S.chatsWorking >= S.chatsMax
       ? `${S.chatsMax} chats are already working, so another cannot run alongside. You can stop this one and start a new chat.`
       : 'Start the new chat alongside it, so this one keeps working? (Several chats at once use your allowance faster.)'));
     const row2 = mk('div', 'perm-buttons');
     const done = (v) => { wrap.remove(); resolve(v); };
     const c = mk('button', 'btn btn-deny', 'Cancel'); c.type = 'button'; c.onclick = () => done(null); row2.append(c);
     const b = mk('button', 'btn btn-danger', 'Stop it, then new chat'); b.type = 'button'; b.onclick = () => done('stop'); row2.append(b);
-    if (S.chatsWorking < S.chatsMax && S.chatList.length < S.chatsMax) { const a = mk('button', 'btn btn-allow', 'Run alongside'); a.type = 'button'; a.onclick = () => done('alongside'); row2.append(a); }
+    if (!S.multiOff && S.chatsWorking < S.chatsMax && S.chatList.length < S.chatsMax) { const a = mk('button', 'btn btn-allow', 'Run alongside'); a.type = 'button'; a.onclick = () => done('alongside'); row2.append(a); }
     card.append(row2); wrap.append(card); wrap.onclick = (e) => { if (e.target === wrap) done(null); };
     document.body.append(wrap);
   });

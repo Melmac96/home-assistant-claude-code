@@ -2,7 +2,7 @@
  * my58: the list of chats the "Chats" button shows (number, short name, status).
  * Working = blue, Needs you = red, Finished = green (the user's pick, Look D).
  */
-import { chats, hooks, MAX_RUNNING, runningChats, FOLD_MS } from './chats.js';
+import { chats, hooks, MAX_RUNNING, MULTI_OFF, runningChats, FOLD_MS } from './chats.js';
 import { connections } from './broadcast.js';
 import { pendingDialogs } from './dialogs.js';
 import { pendingPermissions } from './permissions.js';
@@ -47,7 +47,7 @@ function accountOptions() {
   return v;
 }
 
-export function chatsMessage() { return { type: 'chats', chat: null, list: chatList(), max: MAX_RUNNING, working: runningChats().length, accts: accountOptions() }; }
+export function chatsMessage() { return { type: 'chats', chat: null, list: chatList(), max: MAX_RUNNING, multiOff: MULTI_OFF, working: runningChats().length, accts: accountOptions() }; }
 
 export function broadcastChats() { broadcast(chatsMessage()); }
 

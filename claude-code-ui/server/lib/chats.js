@@ -9,6 +9,7 @@
 import { AsyncLocalStorage } from 'async_hooks';
 import { DEFAULT_PERMISSION_MODE } from './config.js';
 
+export const MULTI_OFF = true;   // my170 (Michael 2026-11-28): separate chats switched off for now (not working). false = back on.
 export const MAX_RUNNING = 3;   // my77 (user 2026-11-11): up to three chats working at once (was two)
 
 // my77: each chat's own colour (Michael's pick A on three-chats-colours.html). A free-account chat is always grey.

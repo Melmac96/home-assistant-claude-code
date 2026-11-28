@@ -21,7 +21,7 @@ import { pendingDialogs, answerDialog } from './dialogs.js';
 import { pendingPermissions, resolvePermission, resolvePromptsAllowedBy } from './permissions.js';
 import { saveAttachments, describeAttachments } from './uploads.js';
 import { runQuery, abortActive, canStartRun } from './run-query.js';
-import { chats, view, makeSlot, inChat, anyRunning, runningChats, MAX_RUNNING, pickColour } from './chats.js';   // my58, my77
+import { chats, view, makeSlot, inChat, anyRunning, runningChats, MAX_RUNNING, MULTI_OFF, pickColour } from './chats.js';   // my58, my77
 import { chatsMessage, broadcastChats, chatList } from './chatlist.js';   // my58, my77
 import { saveCurrent, listAccounts, switchTo, setMode, setFreeModel, providerStats, useProvider, freeChatReadyAsync } from './accounts.js';
 import * as autoContinue from './auto-continue.js';
@@ -377,6 +377,10 @@ const handlers = {
   },
 
   new_session(ws, msg) {
+    // my170 (Michael 2026-11-28): separate chats are switched off for now; only the main window's own chat may open
+    if (MULTI_OFF && (msg.mode === 'extra_free' || msg.mode === 'alongside' || (msg.mode === 'extra' && Number(msg.win) !== 1))) {
+      send(ws, { type: 'chat_limit', max: 1, text: 'Separate chats are switched off for now. Use New chat here instead.' }); return;
+    }
     // my77: Open a 2nd / 3rd chat, or a grey chat on a free account, from the New chat list (up to three chats).
     if (msg.mode === 'extra' || msg.mode === 'extra_free') {
       if (chatList().length >= MAX_RUNNING) { send(ws, { type: 'chat_limit', max: MAX_RUNNING, text: `You already have ${MAX_RUNNING} chats open. A finished one folds away 30 minutes after it ends, or start a New chat here instead.` }); return; }
@@ -485,7 +489,7 @@ const handlers = {
   // my77: what the New chat list may offer right now (lines that cannot be used are greyed out).
   new_chat_menu(ws) {
     freeChatReadyAsync((r) => send(ws, { type: 'new_chat_menu', freeOk: !!r.ok, freeWhy: r.ok ? '' : r.why,
-      hasFree: [...chats.values()].some((c) => c.free), count: chatList().length, working: runningChats().length, max: MAX_RUNNING }));
+      hasFree: [...chats.values()].some((c) => c.free), count: chatList().length, working: runningChats().length, max: MAX_RUNNING, multiOff: MULTI_OFF }));
   },
 
   // my58: look at another chat
