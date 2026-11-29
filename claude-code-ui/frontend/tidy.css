@@ -326,3 +326,10 @@ body.win-empty #messages,body.win-empty #input-form,body.win-empty .h6-bar,body.
    Alf was the full inside height of the 3-line bar (3.846em + 10px); now double that, and the bar grows with him so he is never cut off.
    Drawn at this size from the first frame (no jump). */
 .h6-bar.has-alf{--alf:calc((3.846em + 10px) * 2);--alfw:calc(var(--alf) * 1.7833);min-height:calc((3.846em + 10px) * 2 + 2px)}
+
+/* my174 (Michael 29 Nov 2026, his Q1 A, Look A): every Alf in the same square box (0.55 of the old box width) with 10px clear on both
+   sides, so nothing touches the bar edge or the words and the words never move when the Alf changes. The pictures in alf/sq/ are
+   already cut (desk Alfs = him and the keyboard, screen gone), so none is zoomed. Drawn at this size from the first frame (no jump). */
+.h6-bar.has-alf{--alfb:calc(var(--alfw) * .55 + 20px);padding-left:var(--alfb)!important}
+.h6-bar.has-alf .alf{width:var(--alfb)}
+.alf img[src*="/sq/"]{inset:0 10px;width:calc(100% - 20px);height:100%;object-fit:contain;object-position:50% 100%;transform:none}
