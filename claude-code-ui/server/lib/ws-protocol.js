@@ -41,6 +41,7 @@ import { startQuiet, quietState, clearHeld } from './batch5.js';   // my49
 import { listOvernight, addOvernight, removeOvernight, clearOvernightDone, startOvernight } from './batch4.js';   // my48
 import { takeScreenshot } from './screen.js';   // my47
 import { ideasList, ideasOp } from './ideas.js';   // my59
+import { appNotesList, appNotesOp } from './appnotes.js';   // my180
 import * as scrollmem from './scrollmem.js';   // my73
 import { startMy93, getMessages, getNowTv } from './my93.js';   // my93
 import { awayState, setAway, startMy96 } from './my96.js';   // my96
@@ -533,6 +534,8 @@ const handlers = {
   star_remove(_ws, msg) { broadcast({ type: 'stars', list: extras.removeStar(msg.id) }); },
   async ideas_get(ws) { send(ws, { type: 'ideas', ...(await ideasList()) }); },   // my59 (my115: no longer freezes Alf Ai)
   async ideas_op(_ws, msg) { broadcast({ type: 'ideas', ...(await ideasOp(msg)) }); },
+  async appnotes_get(ws) { send(ws, { type: 'appnotes', ...(await appNotesList()) }); },   // my180
+  async appnotes_op(_ws, msg) { broadcast({ type: 'appnotes', ...(await appNotesOp(msg)) }); },
   async refresh_screens(ws) { send(ws, { type: 'refresh_result', ...(await extras.refreshScreens()) }); },
   async quota_get(ws, msg) { send(ws, { type: 'quota', ...(await extras.getQuota(!!msg.force)) }); },
   app_latest_get(ws) { send(ws, { type: 'app_latest', latest: extras.appLatest() }); },

@@ -22,6 +22,7 @@ import { onBriefMessage } from './batch2.js';   // my46
 import { onScreenShot } from './batch3.js';   // my47
 import { onOvernight } from './batch4.js';   // my48
 import { onIdeas } from './ideas.js';   // my59
+import { onAppNotes } from './appnotes.js';   // my180
 import { onQuiet } from './batch5.js';   // my49
 import { ruleButton } from './my74.js';   // my74
 
@@ -287,6 +288,7 @@ export function onExtrasMessage(msg) {
     case 'screen_shot': onScreenShot(msg); break;   // my47
     case 'overnight': onOvernight(msg); break;   // my48
     case 'ideas': onIdeas(msg); break;   // my59
+    case 'appnotes': onAppNotes(msg); break;   // my180
     case 'quiet': onQuiet(msg); break;   // my49
     case 'prefs': prefs = { model: msg.model, effort: msg.effort }; applyPrefs(); startCheck(); break;
     case 'stars': stars = msg.list || []; repaintStars(); if (!starPanel.classList.contains('hidden')) drawStarList(); else document.getElementById('stars-count').textContent = stars.length ? `(${stars.length})` : ''; break;
