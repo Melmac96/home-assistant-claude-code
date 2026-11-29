@@ -347,3 +347,8 @@ body.win-empty #messages,body.win-empty #input-form,body.win-empty .h6-bar,body.
    is gone (the words above Alf say it); the step line still shows when there is a real step */
 .alf-wd{color:#46bb68}
 .h6-bar.has-alf .h6-r1.h178-off{display:none}
+/* my181 (Michael 29 Nov 2026, his Q2 B, from his screenshot): smaller words above Alf for everything, still up to 2 lines, and they
+   always sit inside the bar. The word space keeps its height, so Alf does not move; Alf's box never starts above the bar's top edge
+   (on a shorter bar it used to, and the top line was cut off). Measured: 2 lines leave the same small gap above and below. */
+.alf-wd{font-size:.68em;height:2.884em}
+.h6-bar.has-alf .alf{top:max(0px,calc(50% - var(--alf) / 2));margin-top:0}
