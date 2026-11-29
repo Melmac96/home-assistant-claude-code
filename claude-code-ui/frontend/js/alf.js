@@ -16,6 +16,7 @@
  * my163 (Michael 27 Nov 2026, Q1 C): the still job Alfs from his list (ALF-WORK-04..26, Look C: Alf and his tools trimmed to fill the box,
  * alf/wNN.webp) show what I am doing, by the 'For' line of each one in his list. Not wired: Listening (no voice messages here yet).
  * my174 (Michael 29 Nov 2026, his Q1 A, Look A): every bar Alf now comes from alf/sq/, the same square box for every Alf
+ * my175 (Michael 29 Nov 2026, his Build it now): his 6 redone whole-body bar Alfs (Working at the Keyboard m16, Reading a Book m17, Surfing the Web m18, Installing on the TV w06, Connecting Wires w24, Plugging In w25 cut to him and the socket), same size as the others.
  * (desk Alfs cut to him and the keyboard, the rest centred and shrunk only if wider), so the words never move. Made by
  * opencode/tools/alien-looks/bar-cut/cut_a.py.
  */
@@ -33,7 +34,7 @@ const NAME = { start: 'New chat', calm: 'Waiting for you', thinking: 'Reading', 
   restart: 'Restarting', photo: 'Taking a picture of a page', measure: 'Checking it lines up', test: 'Testing it works', message: 'Sending to your phone and tablet',
   helper: 'Handing part of the job to a helper', filing: 'Saving notes and records', painting: 'Making pictures or a looks page', fixing: 'Fixing a fault',
   download: 'Downloading', counting: 'Adding up figures', cleaning: 'Tidying old files', offline: 'Not connected', back: 'Connected again', quiet: 'Working quietly while you rest' };
-const src = (m) => `alf/sq/${FILE[m]}.webp?v=my174`;
+const src = (m) => `alf/sq/${FILE[m]}.webp?v=my175`;
 // my163: which job Alf a command shows, first match wins (his list's 'For' lines)
 const JOBS = [
   ['install', /\badb\b(?![^\n]*192\.168\.1\.142)[^\n]*\b(install|install-multiple)\b/],
@@ -82,7 +83,7 @@ function reading(t) {
   return t.name === 'Bash' && lookOnly(String((t.input || {}).command || ''));
 }
 
-Object.values(FILE).forEach((f) => { const i = new Image(); i.src = `alf/sq/${f}.webp?v=my174`; });   // all loaded at the start
+Object.values(FILE).forEach((f) => { const i = new Image(); i.src = `alf/sq/${f}.webp?v=my175`; });   // all loaded at the start
 
 const box = document.createElement('span'); box.className = 'alf';
 const a = new Image(), b = new Image(); a.alt = b.alt = ''; a.className = 'on';
