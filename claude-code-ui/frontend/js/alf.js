@@ -25,10 +25,10 @@ import { every } from './util.js';
 import { messagesEl } from './dom.js';
 import { allowanceNow } from './usage.js';
 
-const FILE = { start: 'm21', calm: 'm22', idea: 'm03', sleepy: 'm27', fedup: 'm19', cheeky: 'm24', happy: 'm25', sorry: 'm26', thinking: 'm23', working: 'm16', files: 'm17', web: 'm18',
+const FILE = { start: 'm21', calm: 'm22', idea: 'm03', sleepy: 'm27', fedup: 'm19', cheeky: 'm24', happy: 'm25', sorry: 'm26', thinking: 'm23', working: 'm16', files: 'm17', web: 'm18', detective: 'w23',
   notes: 'w04', build: 'w05', install: 'w06', switches: 'w07', backup: 'w08', slow: 'w09', restart: 'w10', photo: 'w11', measure: 'w12', test: 'w13',
   message: 'w14', helper: 'w15', filing: 'w16', painting: 'w17', fixing: 'w18', download: 'w19', counting: 'w20', cleaning: 'w22', offline: 'w24', back: 'w25', quiet: 'w26' };
-const NAME = { start: 'New chat', calm: 'Waiting for you', thinking: 'Reading', idea: 'Big idea', working: 'Working', cheeky: 'Question waiting', files: 'Reading your files', web: 'Looking it up online',
+const NAME = { start: 'New chat', calm: 'Waiting for you', thinking: 'Reading', idea: 'Big idea', working: 'Working', cheeky: 'Question waiting', files: 'Reading your files', detective: 'Searching your files', web: 'Looking it up online',
   happy: 'Job finished', sorry: 'Something failed', sleepy: 'You are asleep', fedup: 'Account nearly used up',
   notes: 'Writing notes', build: 'Building your app', install: 'Installing on the TV', switches: 'Controlling the house', backup: 'Making a backup', slow: 'Waiting for something slow',
   restart: 'Restarting', photo: 'Taking a picture of a page', measure: 'Checking it lines up', test: 'Testing it works', message: 'Sending to your phone and tablet',
@@ -62,8 +62,10 @@ function job(t) {
   const n = (t && t.name) || '', inp = (t && t.input) || {};
   if (/^(Agent|Task)$/.test(n)) return 'helper';
   if (/^(WebFetch|WebSearch)$/.test(n)) return 'web';
-  if (/^(Read|Grep|Glob|LS|NotebookRead)$/.test(n)) return 'files';
+  if (/^(Grep|Glob|LS)$/.test(n)) return 'detective';   // his A 29 Nov: searching through files = Detective Mode, reading one file = Reading a Book
+  if (/^(Read|NotebookRead)$/.test(n)) return 'files';
   if (/^(Write|Edit|MultiEdit|NotebookEdit)$/.test(n)) return FILING.test(String(inp.file_path || inp.notebook_path || '')) ? 'filing' : 'notes';
+  if (n === 'Bash' && lookOnly(String(inp.command || '')) && /(^|[|;&\s])(grep|egrep|zgrep|rg|find)\s/.test(String(inp.command || ''))) return 'detective';
   if (reading(t)) return 'thinking';
   if (n === 'Bash') { const c = String(inp.command || ''); for (const [k, re] of JOBS) if (re.test(c)) return k; }
   return /\bfix|\brepair|put(ting)? (it )?right/i.test(jobNow()) ? 'fixing' : 'working';
