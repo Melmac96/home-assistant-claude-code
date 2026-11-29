@@ -75,7 +75,8 @@ const FOURTH_DEFAULT = 'readerufus@gmail.com';
 export const fourthEmail = () => lc(readJson('/data/haai-prefs.json')?.fourthAccount || FOURTH_DEFAULT);
 const WEEK_MS = 7 * 86400000;
 /** my143: the highest 5-hour and 7-day % an account may reach. */
-export const capFor = (email) => (isMain(email) ? MAIN_CAP : HARD_STOP_AT);
+export const MAIN_CAP5 = 90;   // my172 (Michael 29 Nov, Q2 C): Main may go to 90% of its 5 hours; its 7 days stay at 75% (MAIN_CAP)
+export const capFor = (email, which = 'week') => (isMain(email) ? (which === 'five' ? MAIN_CAP5 : MAIN_CAP) : HARD_STOP_AT);
 /** my143: the next weekly reset (ms), rolled on by whole weeks when the saved one has passed; null when unknown. */
 function nextWeekReset(email, q) {
   let t = (q[lc(email)]?.seven_day?.resetsAt || 0) * 1000;
@@ -121,7 +122,7 @@ export function week(email, q = readJson(QUOTA) || {}) {
 /** my122: how loaded an account is (the week counts a little more than the 5 hours; no week figure = the 5 hours alone). */
 export const loadOf = (f, w) => (w.used == null ? (f.used ?? 0) : 0.6 * w.used + 0.4 * (f.used ?? 0));
 /** my122: is this account at the warning level (5 hours or 7 days at 75% or more)? */
-export const isHit = (email, q = readJson(QUOTA) || {}) => Math.max(five(email, q).used ?? 0, week(email, q).used ?? 0) >= capFor(email);   // my143: own limit
+export const isHit = (email, q = readJson(QUOTA) || {}) => (five(email, q).used ?? 0) >= capFor(email, 'five') || (week(email, q).used ?? 0) >= capFor(email);   // my143: own limit; my172 5 hours and 7 days each their own
 
 /** my95: how much of the 5 hours the next reply may use: the most of the last 5 replies, at least 3%, at most 20%. */
 export function nextReplyCost(st = cycleState()) {
@@ -166,10 +167,10 @@ export function chooseAccount(saved, exclude = new Set(), current = null) {
   const pickFrom = (fourthOff) => {
   const rows = saved.filter((a) => !exclude.has(a.email) && !rested[lc(a.email)] && !(fourthOff && lc(a.email) === e4))
     .map((a) => { const f = five(a.email, q), w = week(a.email, q);
-      return { a, f, w, cap: capFor(a.email), rank: lc(a.email) === e4 ? 0 : isMain(a.email) ? 2 : 1, reset: nextWeekReset(a.email, q) || Infinity }; })
-    .filter((x) => (x.f.used ?? 0) < x.cap && (x.w.used ?? 0) < x.cap);
+      return { a, f, w, cap: capFor(a.email), cap5: capFor(a.email, 'five'), rank: lc(a.email) === e4 ? 0 : isMain(a.email) ? 2 : 1, reset: nextWeekReset(a.email, q) || Infinity }; })
+    .filter((x) => (x.f.used ?? 0) < x.cap5 && (x.w.used ?? 0) < x.cap);
   // prefer an account with room for the whole next reply; if none, any under its limit (Main never: it must stay under 75%)
-  const roomy = rows.filter((x) => (x.f.used ?? 0) + need(x.a) < x.cap);
+  const roomy = rows.filter((x) => (x.f.used ?? 0) + need(x.a) < x.cap5);
   return roomy.length ? roomy : rows.filter((x) => x.rank !== 2);
   };
   let open = pickFrom(!!(win && !win.on));
@@ -195,7 +196,7 @@ export function holdBigChat(email, tokens, saved = null) {
   const q = readJson(QUOTA) || {};
   const f = five(email, q), w = week(email, q);
   if (f.used == null && w.used == null) return false;
-  if ((f.used ?? 0) >= capFor(email) || (w.used ?? 0) >= capFor(email)) return false;   // my143: own limit (Main 75%)
+  if ((f.used ?? 0) >= capFor(email, 'five') || (w.used ?? 0) >= capFor(email)) return false;   // my143: own limit (my172 Main: 90% 5 hours, 75% 7 days)
   if (saved) {   // my143: moving to the 4th in its turn, off the 4th after it, and off Main always win over staying put
     const best = chooseAccount(saved, new Set(), email), e4 = fourthEmail();
     if (best && lc(best.email) !== lc(email) && (lc(best.email) === e4 || lc(email) === e4 || isMain(email))) return false;
@@ -233,7 +234,7 @@ export function tidyState(saved) {
  */
 export function checkRun(email, used, saved, busy = new Set(), rejected = false) {
   const q = readJson(QUOTA) || {};
-  const mainOver = isMain(email) && Math.max(used ?? 0, week(email, q).used ?? 0) >= MAIN_CAP;   // my143: Main never past 75%
+  const mainOver = isMain(email) && ((used ?? 0) >= capFor(email, 'five') || (week(email, q).used ?? 0) >= MAIN_CAP);   // my143; my172: Main never past 90% of 5 hours or 75% of 7 days
   if (!rejected && !mainOver) return null;
   const next = chooseAccount(saved, new Set([...busy, email])) || chooseAccount(saved.filter((a) => a.email !== email), new Set([email]));
   return next ? { move: next } : null;

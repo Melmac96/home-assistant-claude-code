@@ -97,7 +97,7 @@ function drawTiles() {
   if (!saved.length) return;
   const held = msg.held || {}, turn = msg.turn;
   const tile = (a, wide) => {
-    const e = a.email.toLowerCase(), q = lastQuota[e], isHeld = !!held[e], cap = a.cap || 95;
+    const e = a.email.toLowerCase(), q = lastQuota[e], isHeld = !!held[e], cap = a.cap || 95, cap5 = a.cap5 || cap;   // my172
     const f5 = fig(q, 'five_hour'), f7 = fig(q, 'seven_day');
     const t = mk('div', 'acc-tile' + (wide ? ' acc-wide' : '') + (isHeld ? ' acc-held' : a.active ? ' acc-on' : ''));
     t.append(mk('div', 'acc-big', shortName(a.email)), mk('div', 'acc-temail', wide ? a.email : a.email.split('@')[0]));
@@ -107,12 +107,12 @@ function drawTiles() {
     if (isHeld) chip = mk('span', 'acc-chip acc-r', 'On hold');
     else if (due) chip = mk('span', 'acc-chip acc-b', 'Switch due');
     else if (a.active) chip = mk('span', 'acc-chip acc-b', 'Signed in');
-    else if (f5 && f5.p >= cap) chip = mk('span', 'acc-chip acc-a', f5.reset ? 'Full till ' + hmT(new Date(f5.reset)) : 'Full');
+    else if (f5 && f5.p >= cap5) chip = mk('span', 'acc-chip acc-a', f5.reset ? 'Full till ' + hmT(new Date(f5.reset)) : 'Full');
     else if (myTurn) chip = mk('span', 'acc-chip acc-g', 'Its turn');
     else chip = mk('span', 'acc-chip acc-g', 'Room');
-    t.append(chip, tbar('5 hours', f5, cap, wide), tbar('7 days', f7, cap, wide));
+    t.append(chip, tbar('5 hours', f5, cap5, wide), tbar('7 days', f7, cap, wide));
     if (wide) {
-      let note = isMain_(e) ? 'Used last. Never past 75%, because you use it in the Claude app too.' : 'Used before it resets. Can go up to 95%.';
+      let note = isMain_(e) ? 'Used last. Never past 90% of its 5 hours or 75% of its 7 days, because you use it in the Claude app too.' : 'Used before it resets. Can go up to 95%.';
       if (turn && turn.email === e) note = turn.on ? `Its turn now, until ${when(turn.close)}.` : `Its turn opens ${when(turn.open)}.`;
       if (isHeld) note = 'On hold: Alf Ai will not use it until you tap ON HOLD to take the hold off. A reply already running finishes first.';
       t.append(mk('div', 'acc-tnote acc-center', note));
@@ -127,7 +127,7 @@ function drawTiles() {
     t.classList.add('acc-tap');
     t.onclick = (ev) => {
       if (ev.target.closest('button')) return;
-      openAccountPage(a, { short: shortName(a.email), label: PAID[e] || '', chip: chip.textContent, chipCls: chip.className.replace('acc-chip', '').trim(), cap, held: isHeld });
+      openAccountPage(a, { short: shortName(a.email), label: PAID[e] || '', chip: chip.textContent, chipCls: chip.className.replace('acc-chip', '').trim(), cap, cap5, held: isHeld });
     };
     return t;
   };

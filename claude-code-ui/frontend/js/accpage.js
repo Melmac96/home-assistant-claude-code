@@ -89,7 +89,7 @@ function paneHtml(name, a, now) {
   const x = info || {};
   const facts = [['Name', a.name || ''], ['Email', x.email || ''], ['Plan', a.plan || 'not known'], ['Opened', date(a.opened)], ['Plan started', date(a.plan_started)],
     ['Paid by', a.billing === 'stripe_subscription' ? 'Card subscription' : (a.billing || 'not known')], ['Extra usage', a.extra_usage ? 'On' : 'Off'],
-    ['Limit Alf Ai keeps to', (x.cap || 95) + '%'], ['On hold', x.held ? 'Yes, until you tap ON HOLD' : 'No'], ['Name in Alf Ai', x.label || ''], ['Now', x.chip || ''],
+    ['Limit Alf Ai keeps to', x.cap5 && x.cap5 !== x.cap ? `${x.cap5}% of 5 hours, ${x.cap}% of 7 days` : (x.cap || 95) + '%'], ['On hold', x.held ? 'Yes, until you tap ON HOLD' : 'No'], ['Name in Alf Ai', x.label || ''], ['Now', x.chip || ''],
     ['Figures checked', uk(nw.checked) + ' UK time']];
   return card('The account', facts.filter((f) => f[1]).map(([k, v]) => `<div class="ap-bl"><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join(''));
 }

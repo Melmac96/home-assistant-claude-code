@@ -17,7 +17,8 @@ export function whyNot(a, saved) {
   if (!a) return 'Not saved';
   if (isRested(a.email)) return 'On hold';
   const f = five(a.email), w = week(a.email), cap = capFor(a.email);
-  if ((f.used ?? 0) >= cap || (w.used ?? 0) >= cap) return isMain(a.email) ? 'At its 75% limit' : 'Used up for now';
+  if ((f.used ?? 0) >= capFor(a.email, 'five')) return isMain(a.email) ? 'At its 90% limit for 5 hours' : 'Used up for now';   // my172
+  if ((w.used ?? 0) >= cap) return isMain(a.email) ? 'At its 75% limit for 7 days' : 'Used up for now';
   if (lc(a.email) === fourthEmail()) { const t = fourthWindow(saved); if (t && !t.on) return 'Not its turn yet'; }
   return '';
 }

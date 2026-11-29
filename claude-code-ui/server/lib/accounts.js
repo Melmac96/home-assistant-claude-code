@@ -145,7 +145,7 @@ export function listAccounts() {
   saved.sort((a, b) => a.email.localeCompare(b.email));
   const pend = getPending();   // my123: a switch he asked for while Alf Ai was busy, due after the current turn
   // Hold buttons (Michael 23 Nov 2026): which accounts are held, each one's own limit, and the 4th account's turn
-  for (const a of saved) a.cap = capFor(a.email);
+  for (const a of saved) { a.cap = capFor(a.email); a.cap5 = capFor(a.email, 'five'); }   // my172: own line for the 5 hours
   let turn = null; try { const w = fourthWindow(saved); if (w) turn = { email: fourthEmail(), ...w }; } catch { /* no turn known */ }
   return { current: cur, saved, mode: modeState(), pending: pend ? { id: pend.id, email: pend.email } : null, held: restedMap(), turn };
 }
@@ -224,7 +224,7 @@ export function pickChatAccount(otherAccounts, slot = null, alone = true) {
   if (!cur || modeState().free) return { email: cur ? cur.email : '', dir: null };
   const saved = listAccounts().saved;
   const used = new Set(otherAccounts);
-  const stopAll = 'Every Claude account is on hold or used up, and your Main account is at its 75% line, so I did not send this. Your message is back in the typing box. Take a hold off on the Accounts page, or wait for a reset.';
+  const stopAll = 'Every Claude account is on hold or used up, and your Main account is at its line (90% of 5 hours or 75% of 7 days), so I did not send this. Your message is back in the typing box. Take a hold off on the Accounts page, or wait for a reset.';
   const as = (a) => {
     if (a.email === cur.email) return isRested(cur.email) ? { email: cur.email, dir: null, stop: stopAll } : { email: cur.email, dir: null };
     if (MULTI_OFF) {   // my171 (Michael 29 Nov): one chat only, so it always runs on the live sign-in; a move switches that sign-in
