@@ -146,7 +146,16 @@ r1.replaceChildren(bDot, bStep, trk, bNow, bMore);
 // count ("Filing Alfs 12 of 17"), under the tools line, whether I am working or finished. Finished or stopped jobs
 // stay for 15 minutes (the server tidies them away); a job that died shows as stopped in red.
 const bgRow = mk('span', 'h162-bg hidden');
-bar.append(r1, l2, r2, bgRow, r4);
+// my177 (Michael 29 Nov, Q3 A): a small grey line when a Sonnet helper does a side job, or the job was stepped up to Opus on High
+const mRow = mk('span', 'h6-r3 h177-m hidden'), mI = mk('span', 'h6-i', '◦'), mT = mk('span', 'h6-t');
+mRow.append(mI, mT);
+function drawModelLine(on) {
+  const h = S.sonnetHelper, su = S.stepUp;
+  const t = !on ? '' : h && h.at >= runStart ? `Sonnet 5.5 doing this one${h.desc ? ': ' + h.desc : ''}` : su && su.level ? `Opus 5.5 on ${su.level === 'high' ? 'High' : su.level} for this job` : '';
+  if (mT.textContent !== t) mT.textContent = t;
+  mRow.classList.toggle('hidden', !t);
+}
+bar.append(r1, l2, r2, mRow, bgRow, r4);
 let bgList = [];
 export function onBgJobs(msg) { bgList = Array.isArray(msg.jobs) ? msg.jobs : []; drawBg(); }
 function drawBg() {
@@ -244,6 +253,7 @@ function drawFinished() {
   r2i.textContent = '✓'; r2t.textContent = toolsSummary(c);
   r2o.textContent = document.body.classList.contains('h111-tools') ? '▾' : '▴';
   r3.classList.add('hidden');   // my131: the job line is only for while Claude works
+  drawModelLine(false);   // my177
   drawIcons(r4);   // my138
   if (S.boxOpen) {   // my138: opened after a job: the groups, with how the last reply went
     strip.classList.remove('hidden', 'h6-shut');
@@ -272,6 +282,7 @@ function drawBar(show, hasStep, n, t, now, est, took) {
   r2.classList.remove('hidden');
   r2i.textContent = '⏳'; r2t.textContent = act ? `Now: ${act}` : (now ? `Now: ${now}` : 'Thinking…');
   r2o.textContent = `${plural(c.all, 'tool', 'tools')} · ${mmss(took)}`;
+  drawModelLine(true);   // my177
   const short = est.replace(/^Estimated time before I'll need you: /, '');
   // my138 line 2: time left and how much of the 5 hours this reply has used
   const left = short === 'working it out' || !short ? '' : /^about /.test(short) ? `About ${short.slice(6).replace(' (a guess)', '?')} left` : short.charAt(0).toUpperCase() + short.slice(1).replace(' (a guess)', '?');

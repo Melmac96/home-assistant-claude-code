@@ -40,6 +40,7 @@ import { notify } from './notify.js';
 import * as autoContinue from './auto-continue.js';
 import { noteUsage } from './extras.js';   // my40
 import { advisorPrompt, jobsPrompt } from './advisor.js';   // my42
+import { applyStepUp, noteStepUpText, modelPrompt } from './stepup.js';   // my177
 import { batch1Prompt } from './batch1.js';   // my45
 import { batch2Prompt } from './batch2.js';   // my46
 import { my74Prompt, noteDoneText, noteJobUsage, finishTurn } from './my74.js';   // my74
@@ -149,7 +150,7 @@ function notStarted(slot) {
 async function runQueryInner(ws, { text, permissionMode, model, effort, add, autoAttempts = 0, synthetic = false }) {
   // my124: a chat Alf Ai starts by itself (moved chat, saved job, overnight job) carries no model or effort, so it opened on
   // 'default'. It now uses his saved choice (the same one the typing box shows). 'latest-sonnet' is the page's own label, so it is 'sonnet' here.
-  if (synthetic && !model) { const pf = getPrefs(); model = pf.model === 'latest-sonnet' ? 'sonnet' : pf.model; if (!effort) effort = pf.effort; }
+  if (synthetic && !model) { const pf = getPrefs(); model = pf.model === 'latest-sonnet' ? 'sonnet' : pf.model === 'latest-opus' ? 'opus' : pf.model; if (!effort) effort = pf.effort; }
   // my26: the Add button. A message sent WHILE a turn is running goes into that same
   // running chat instead of stopping it (the old way aborted the turn). If the run has
   // just ended (channel closed), it falls through and is sent as a normal new message.
@@ -286,13 +287,14 @@ async function runQueryInner(ws, { text, permissionMode, model, effort, add, aut
   };
   log('INFO', `my58: chat ${slot.id} runs on ${acct.free ? `the free account (${acct.provider})` : (acct.email || 'the main sign-in')}${acct.dir ? ' (own settings folder)' : ''}`);
   const fm = acct.free ? (acct.model || null) : freeModelOverride();   // my17: in Free mode the chosen free model wins over the dropdown; my77: a free chat uses its own
+  if (!fm) { const su = applyStepUp(model, effort); if (su.model !== model || su.effort !== effort) log('INFO', `my177: stepped up to ${su.model} ${su.effort}`); model = su.model; effort = su.effort; }   // my177: his Q4 B, whatever he picked
   if (fm) opts.model = fm;
   else if (model) opts.model = model;
   // Only override effort when the UI asked for a level; otherwise the SDK's own
   // model default applies.
   if (effort && EFFORT_LEVELS.has(effort)) opts.effort = effort;
 
-  const advice = [advisorPrompt(model, effort), jobsPrompt(), batch1Prompt(), batch2Prompt(), my74Prompt(), my79Prompt(), my87Prompt(), my93Prompt(), my96Prompt(), my97Prompt()].filter(Boolean).join(' ');   // my42 + my44 + my45
+  const advice = [advisorPrompt(model, effort), fm ? '' : modelPrompt(), jobsPrompt(), batch1Prompt(), batch2Prompt(), my74Prompt(), my79Prompt(), my87Prompt(), my93Prompt(), my96Prompt(), my97Prompt()].filter(Boolean).join(' ');   // my42 + my44 + my45
   if (advice) opts.systemPrompt = { type: 'preset', preset: 'claude_code', append: advice };
 
   runtime.activePermMode = permissionMode || DEFAULT_PERMISSION_MODE;
@@ -545,6 +547,7 @@ async function runQueryInner(ws, { text, permissionMode, model, effort, add, aut
             slot.turnText = (slot.turnText || '').slice(-4000) + block.text;   // my77: does this reply end on a question?
             slot.lastText = block.text;   // my115
             noteDoneText(event.session_id || runtime.activeSessionId, block.text);   // my74
+            { const su = noteStepUpText(block.text); if (su !== undefined) broadcast({ type: 'stepup', stepup: su }); }   // my177
           } else if (block.type === 'tool_use') {
             vlog(`tool_use: ${block.name}`);
             liveToolNames.set(block.id, block.name);

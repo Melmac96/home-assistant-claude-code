@@ -53,6 +53,9 @@ export function advisorPrompt(model, effort) {
   // my54: the 'advised' flag could stay stuck on after the model was put back to the default by hand or by a restart, which
   // silenced the advisor for good (found 2026-11-09, flag stuck since 12:45). The real model and effort win.
   if (a.advised && isDefaultChoice(model, effort)) a = setAdvisor({ advised: false });
+  // my177 (Michael 29 Nov): model switching is automatic now (stepup.js); only the free-chat suggestion is left here
+  if (a.advised) a = setAdvisor({ advised: false });
+  return 'MODEL ADVISOR (Alf Ai): ' + FREE_ONLY + skipText(a);
   if (a.advised) {
     return FREE_ONLY + ' ' + [
       'MODEL ADVISOR (Alf Ai): this chat was switched to a different model for one job. When that job is FINISHED and you are not expecting more steps of it,',
@@ -83,6 +86,6 @@ export function jobsPrompt() {
   return [
     'JOBS (Alf Ai): when a request has a separate side job that can run while you carry on talking (a long check, a tidy-up, a search),',
     'you may run it as a background subagent. Start its description with the model in square brackets, e.g. "[Haiku] check Apple TV drops" or "[Sonnet] tidy the sleep page",',
-    'and use the cheapest model that can do it well (Haiku for simple read-only jobs). Never put health, money or security jobs on anything but Claude. Do not start side jobs he did not ask for.',
+    'and use the cheapest model that can do it well (Sonnet for most side jobs, Haiku only for simple read-only ones; see MODEL SWITCHING). Never put health, money or security jobs on anything but Claude. Do not start side jobs he did not ask for.',
   ].join(' ');
 }

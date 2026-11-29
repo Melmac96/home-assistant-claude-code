@@ -84,7 +84,7 @@ export function adviceFound(el, fields, key) {
 }
 
 function goBack(auto) {
-  send({ type: 'prefs_set', model: 'latest-sonnet', effort: 'medium' });
+  send({ type: 'prefs_set', model: 'latest-opus', effort: 'medium' });   // my177: his default is Opus on Medium
   send({ type: 'advisor_set', advised: false });
   strip.dataset.note = auto ? 'Job finished: switched back to Sonnet on Medium.' : 'Switched back to Sonnet on Medium.';
   card = null;

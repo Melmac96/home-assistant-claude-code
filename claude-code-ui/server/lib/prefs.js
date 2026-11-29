@@ -8,7 +8,9 @@ import path from 'path';
 import { DATA_DIR, EFFORT_LEVELS } from './config.js';
 
 const FILE = path.join(DATA_DIR, 'haai-prefs.json');
-const DEFAULT = { model: 'latest-sonnet', effort: 'medium' };
+const DEFAULT = { model: 'latest-opus', effort: 'medium' };   // my177 (Michael 29 Nov, his A): Opus on Medium
+// my177: the old saved default (Sonnet on Medium) moves to the new one once
+try { const j = JSON.parse(readFileSync(FILE, 'utf8')); if (!j.my177) writeFileSync(FILE, JSON.stringify({ ...DEFAULT, my177: true })); } catch { /* no saved choice yet: the default is used */ }
 
 export function getPrefs() {
   try {
@@ -20,7 +22,7 @@ export function setPrefs(msg) {
   const cur = getPrefs();
   const model = /^[A-Za-z0-9._:\/-]{2,120}$/.test(String(msg.model || '')) ? String(msg.model) : cur.model;
   const effort = EFFORT_LEVELS.has(msg.effort) ? msg.effort : cur.effort;
-  writeFileSync(FILE + '.tmp', JSON.stringify({ model, effort }));
+  writeFileSync(FILE + '.tmp', JSON.stringify({ model, effort, my177: true }));
   renameSync(FILE + '.tmp', FILE);
   return { model, effort };
 }

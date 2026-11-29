@@ -166,7 +166,7 @@ function latestOpus() {
 }
 function applyPrefs() {
   if (!prefs) return;
-  const id = prefs.model === 'latest-sonnet' ? latestSonnet() : prefs.model;
+  const id = prefs.model === 'latest-sonnet' ? latestSonnet() : prefs.model === 'latest-opus' ? latestOpus() : prefs.model;   // my177
   if (![...modelSelect.options].some((o) => o.value === id)) {
     const op = document.createElement('option'); op.value = id; op.textContent = id; modelSelect.appendChild(op);
   }
@@ -184,29 +184,30 @@ function startCheck() {
   sessionStorage.setItem('haai-start-checked', '1');
   // my115 (Michael C, 15 Nov): his normal setting is Opus on High (it used to offer Sonnet on Medium, the opposite of
   // his rule, and covered the screen on every start). Now it only asks when he is NOT on Opus · High.
+  // my177 (Michael 29 Nov, his A): his normal is now Opus on Medium (it steps up to High by itself when a job needs it)
   const opusId = latestOpus();
-  if ((/opus/i.test(String(prefs.model)) || prefs.model === opusId) && prefs.effort === 'high') return;
+  if ((/opus/i.test(String(prefs.model)) || prefs.model === opusId) && prefs.effort === 'medium') return;
   const label = (id) => { const o = [...modelSelect.options].find((x) => x.value === id); return (o && o.textContent) || MODEL_LABELS[id] || id; };
-  const now = prefs.model === 'latest-sonnet' ? label(latestSonnet()) : label(prefs.model);
+  const now = prefs.model === 'latest-sonnet' ? label(latestSonnet()) : prefs.model === 'latest-opus' ? label(opusId) : label(prefs.model);
   const eff = String(prefs.effort || 'medium'); const effName = eff[0].toUpperCase() + eff.slice(1);
   const ov = document.createElement('div'); ov.className = 'start-check';
   ov.setAttribute('role', 'alertdialog'); ov.setAttribute('aria-modal', 'true');
   const card = document.createElement('div'); card.className = 'sc-card';
   const t = document.createElement('div'); t.className = 'sc-title'; t.textContent = `You are currently set to ${now} on ${effName} effort`;
-  const q = document.createElement('div'); q.className = 'sc-q'; q.textContent = `Do you want to stay on this setting or go back to your normal ${label(opusId)} on High effort?`;
-  const sw = document.createElement('button'); sw.type = 'button'; sw.className = 'sc-switch'; sw.textContent = `Go back to ${label(opusId)} · High`;
+  const q = document.createElement('div'); q.className = 'sc-q'; q.textContent = `Do you want to stay on this setting or go back to your normal ${label(opusId)} on Medium effort?`;
+  const sw = document.createElement('button'); sw.type = 'button'; sw.className = 'sc-switch'; sw.textContent = `Go back to ${label(opusId)} · Medium`;
   const stay = document.createElement('button'); stay.type = 'button'; stay.className = 'sc-stay'; stay.textContent = 'Stay on this setting';
   stay.onclick = () => ov.remove();
   sw.onclick = () => {
     if (!S.isConnected) { q.textContent = 'No connection yet, so the setting could not be changed. Try again in a moment.'; return; }   // my115: never closes on a change that did not go
-    send({ type: 'prefs_set', model: opusId, effort: 'high' }); ov.remove();
+    send({ type: 'prefs_set', model: 'latest-opus', effort: 'medium' }); ov.remove();
   };
   card.append(t, q, sw, stay); ov.append(card);
   ov.addEventListener('click', (e) => e.stopPropagation());
   document.body.append(ov);
 }
 const savePrefs = () => {
-  const m = modelSelect.value === latestSonnet() ? 'latest-sonnet' : modelSelect.value;
+  const m = modelSelect.value === latestOpus() ? 'latest-opus' : modelSelect.value === latestSonnet() ? 'latest-sonnet' : modelSelect.value;   // my177
   send({ type: 'prefs_set', model: m, effort: effortSelect.value || 'medium' });
 };
 modelSelect.addEventListener('change', savePrefs);

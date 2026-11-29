@@ -398,6 +398,7 @@ function handleOne(msg) {
       S.lastAssistantBubble = null;
       appendToolUse(msg.id, msg.name, msg.input);
       S.lastTool = { name: msg.name, input: msg.input || {}, at: Date.now() };   // my84 progress box
+      if ((msg.name === 'Agent' || msg.name === 'Task') && (/sonnet/i.test(String((msg.input || {}).model || '')) || /^\[Sonnet\]/i.test(String((msg.input || {}).description || '')))) S.sonnetHelper = { desc: String(msg.input.description || '').replace(/^\[Sonnet\]\s*/i, ''), at: Date.now() };   // my177
       break;
 
     case 'tool_result':
@@ -576,6 +577,7 @@ function handleOne(msg) {
       onHomeHealth(msg);
       break;
 
+    case 'stepup': S.stepUp = msg.stepup || null; break;   // my177
     case 'bg_jobs':   // my162: jobs running by themselves, live on the bar
       onBgJobs(msg);
       break;

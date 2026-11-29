@@ -32,6 +32,7 @@ import { getHomeHealth, startHomeHealthCheck } from './homehealth.js';   // my34
 import * as keep from './keep.js';   // my35
 import * as extras from './extras.js';   // my40
 import { getPrefs, setPrefs } from './prefs.js';   // my41
+import { getStepUp } from './stepup.js';   // my177
 import { getAdvisor, setAdvisor } from './advisor.js';   // my42
 import { listReminders, removeReminder, startReminders } from './batch1.js';   // my45
 import { getBrief, startBrief } from './batch2.js';   // my46
@@ -124,6 +125,7 @@ function greetFor(ws) {
   send(ws, { type: 'keep', list: keep.list() });   // my35
   send(ws, { type: 'stars', list: extras.listStars() });   // my40
   send(ws, { type: 'prefs', ...getPrefs() });   // my41
+  send(ws, { type: 'stepup', stepup: getStepUp() });   // my177
   send(ws, { type: 'advisor', ...getAdvisor() });   // my42
   send(ws, { type: 'reminders', list: listReminders() });   // my45
   send(ws, { type: 'brief', brief: getBrief() });   // my46
@@ -412,7 +414,7 @@ const handlers = {
       return;
     }
     const old = runtime.activeSessionId;
-    if (getAdvisor().advised) { broadcast({ type: 'prefs', ...setPrefs({ model: 'latest-sonnet', effort: 'medium' }) }); broadcast({ type: 'advisor', ...setAdvisor({ advised: false }) }); }   // my42: a new chat starts on Sonnet/Medium
+    if (getAdvisor().advised) { broadcast({ type: 'prefs', ...setPrefs({ model: 'latest-opus', effort: 'medium' }) }); broadcast({ type: 'advisor', ...setAdvisor({ advised: false }) }); }   // my42: a new chat starts on Sonnet/Medium
     abortActive();
     startFresh();
     { const sl = chats.get(ws.chat); if (sl) { sl.asks = false; sl.cost = 0; sl.costLast = {}; sl.finishedAt = 0; } }   // my77: a fresh start in the same chat
