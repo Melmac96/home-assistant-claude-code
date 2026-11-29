@@ -89,7 +89,8 @@ Object.values(FILE).forEach((f) => { const i = new Image(); i.src = `alf/sq/${f}
 
 const box = document.createElement('span'); box.className = 'alf';
 const a = new Image(), b = new Image(); a.alt = b.alt = ''; a.className = 'on';
-box.append(a, b);
+const wd = document.createElement('span'); wd.className = 'alf-wd';   // my178: what Alf is doing, small above him (his Q1 B)
+box.append(wd, a, b);
 let shown = '', front = a;
 
 function used(w) {
@@ -134,7 +135,7 @@ function draw() {
   if (box.parentNode !== bar) { bar.prepend(box); bar.classList.add('has-alf'); }
   const m = mood();
   if (m === shown) return;
-  box.title = NAME[m];
+  box.title = NAME[m]; wd.textContent = NAME[m];
   if (!shown) { front.src = src(m); shown = m; return; }   // first picture: no fade
   shown = m;
   const back = front === a ? b : a;

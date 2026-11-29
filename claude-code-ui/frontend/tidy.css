@@ -333,3 +333,13 @@ body.win-empty #messages,body.win-empty #input-form,body.win-empty .h6-bar,body.
 .h6-bar.has-alf{--alfb:calc(var(--alfw) * .55 + 20px);padding-left:var(--alfb)!important}
 .h6-bar.has-alf .alf{width:var(--alfb)}
 .alf img[src*="/sq/"]{inset:0 10px;width:calc(100% - 20px);height:100%;object-fit:contain;object-position:50% 100%;transform:none}
+
+/* my178 (Michael 29 Nov 2026, his Look C, alf-bar-looks/f1795981979): what Alf is doing in small grey words above him, up to 2 lines,
+   always the same size (long ones go onto 2 lines). The word space is fixed, so nothing moves when the words change; the bar keeps its
+   size and Alf sits under the words. The job line is the first line beside him, the same blue-grey bold as the step. */
+.alf-wd{position:absolute;left:10px;right:10px;top:0;height:2.564em;font-size:.765em;line-height:1.282;display:flex;align-items:center;justify-content:center;text-align:center;color:#9c9d9e;overflow:hidden;white-space:normal}
+.h6-bar.has-alf .alf img[src*="/sq/"]{top:calc(1.961em + 4px);height:calc(100% - 1.961em - 4px)}
+.h6-bar .h6-r3.h178-job{font-size:1em;color:#8aa4b5;font-weight:600}
+.h178-nx.hidden{display:none}
+.h6-bar.has-alf .h7-l2{display:flex;align-items:center;gap:6px;min-width:0}.h6-bar.has-alf .h7-l2.hidden{display:none}
+.h6-bar.has-alf .h6-r1{padding-left:20px}   /* my178: the step line starts at the same edge as the lines with icons (14px icon + 6px gap) */

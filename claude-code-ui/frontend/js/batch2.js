@@ -155,7 +155,11 @@ function drawModelLine(on) {
   if (mT.textContent !== t) mT.textContent = t;
   mRow.classList.toggle('hidden', !t);
 }
-bar.append(r1, l2, r2, mRow, bgRow, r4);
+// my178 (Michael 29 Nov 2026, his Look C + "try 6 lines"): while I work the bar shows up to 6 lines beside Alf: 1 the job,
+// 2 the step and what I'm doing, 3 time left, 4 what comes next, 5 tools so far, 6 helper or background jobs (empty ones hide)
+const nx = mk('span', 'h6-r2 h178-nx hidden'), nxI = mk('span', 'h6-i', '➜'), nxT = mk('span', 'h6-t');
+nx.append(nxI, nxT); r3.classList.add('h178-job');
+bar.append(r3, r1, l2, nx, r2, mRow, bgRow, r4);
 let bgList = [];
 export function onBgJobs(msg) { bgList = Array.isArray(msg.jobs) ? msg.jobs : []; drawBg(); }
 function drawBg() {
@@ -177,7 +181,9 @@ function drawTrack(n, t) {
   const k = `${n}/${t}`; if (trk.dataset.k === k) return; trk.dataset.k = k; trk.textContent = '';
   for (let i = 1; i <= t && i <= 12; i++) trk.append(mk('i', i < n ? 'd' : i === n ? 'n' : ''));
 }
-const setL2 = (t) => { l2.textContent = t; l2.classList.toggle('hidden', !t); };
+// my178: the clock sits in the same 14px icon column as the other lines, so all 6 lines start at one edge
+const setL2 = (t) => { if (l2.dataset.t === t) return; l2.dataset.t = t; const m = /^(⏱) (.*)$/.exec(t);
+  l2.replaceChildren(mk('span', 'h6-i', m ? m[1] : ''), mk('span', 'h6-t', m ? m[2] : t)); l2.classList.toggle('hidden', !t); };
 document.body.classList.add('h111-tools');   // tool blocks folded into the bar
 // my115 (Michael C, 15 Nov): live lists (their length costs nothing) and a cached answer, so the once-a-second bar no
 // longer walks the whole chat when nothing has changed (it did, forever, growing with the chat)
@@ -253,6 +259,7 @@ function drawFinished() {
   r2i.textContent = '✓'; r2t.textContent = toolsSummary(c);
   r2o.textContent = document.body.classList.contains('h111-tools') ? '▾' : '▴';
   r3.classList.add('hidden');   // my131: the job line is only for while Claude works
+  nx.classList.add('hidden');   // my178
   drawModelLine(false);   // my177
   drawIcons(r4);   // my138
   if (S.boxOpen) {   // my138: opened after a job: the groups, with how the last reply went
@@ -283,6 +290,9 @@ function drawBar(show, hasStep, n, t, now, est, took) {
   r2i.textContent = '⏳'; r2t.textContent = act ? `Now: ${act}` : (now ? `Now: ${now}` : 'Thinking…');
   r2o.textContent = `${plural(c.all, 'tool', 'tools')} · ${mmss(took)}`;
   drawModelLine(true);   // my177
+  const jt = jobText(), nt = hasStep && stepData[3] ? `Next: ${stepData[3]}` : '';   // my178: job line on top, next step on its own line
+  if (r3t.textContent !== jt) r3t.textContent = jt; r3.classList.toggle('hidden', !jt);
+  if (nxT.textContent !== nt) nxT.textContent = nt; nx.classList.toggle('hidden', !nt);
   const short = est.replace(/^Estimated time before I'll need you: /, '');
   // my138 line 2: time left and how much of the 5 hours this reply has used
   const left = short === 'working it out' || !short ? '' : /^about /.test(short) ? `About ${short.slice(6).replace(' (a guess)', '?')} left` : short.charAt(0).toUpperCase() + short.slice(1).replace(' (a guess)', '?');
