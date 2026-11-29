@@ -311,7 +311,7 @@ export function forecasts() {
     if (reset <= now) continue;
     const win = rows.filter((r) => r.wr === last.wr && r.t >= now - 3 * 86400000);
     const first = win[0];
-    const hours = (last.t - first.t) / 3600000;
+    const hours = first ? (last.t - first.t) / 3600000 : 0;   // my171: no reading in the last 3 days crashed this and blanked every figure
     if (!first || hours < 12) { out[e] = 'Forecast: still collecting readings for this account (needs about half a day of use).'; continue; }
     const rate = (last.w - first.w) / (last.t - first.t);   // % per ms
     if (last.w >= 100) { out[e] = `This week's allowance is used up. It resets ${ukDay(reset)} (UK time).`; continue; }

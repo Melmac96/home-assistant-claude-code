@@ -13,7 +13,7 @@ import { SUPERVISOR_URL, DEFAULT_PERMISSION_MODE } from './config.js';
 import { log } from './log.js';
 import { broadcast } from './broadcast.js';
 import { getWaiting } from './handover.js';
-import { chats, view, inChat, makeSlot, MAX_RUNNING } from './chats.js';
+import { chats, view, inChat, makeSlot, MAX_RUNNING, MULTI_OFF } from './chats.js';   // my171 MULTI_OFF
 import { chatList, broadcastChats } from './chatlist.js';   // my129
 
 const readJson = (f, d) => { try { return JSON.parse(readFileSync(f, 'utf8')) ?? d; } catch { return d; } };
@@ -53,7 +53,7 @@ function timedTick() {
     const due = keep.find((j) => j.status === 'wait' && j.at <= now);
     if (due && runner) {
       let slot = null;
-      if (due.own) {   // my129 (Michael 16 Nov): a message from the Claude app gets its OWN chat in the Sessions list, never his chat
+      if (due.own && !MULTI_OFF) {   // my171: with separate chats off, a Claude app message comes into his one chat (below). my129 (Michael 16 Nov): a message from the Claude app gets its OWN chat in the Sessions list, never his chat
         slot = due.slotId ? chats.get(due.slotId) : null;
         if (!slot) {
           if (chatList().length < MAX_RUNNING) {
@@ -77,7 +77,11 @@ function timedTick() {
         starting.add(due.id);
         log('INFO', `my79: starting timed job ${due.id} in ${slot.id}`);
         const when = ukFmt.format(new Date(due.at));
-        Promise.resolve(inChat(slot, () => runner({ readyState: 3 }, { text: `[Job Michael set earlier for ${when} UK time. Do it now, then report in a few plain lines. If Sleep as Android shows he is asleep, send no message that makes a sound.]\n\n${due.text}`, permissionMode: DEFAULT_PERMISSION_MODE, synthetic: true })))
+        // my171 (Michael 29 Nov): a Claude app message is dealt with quietly in his one chat; a question for him is asked there
+        const head = due.own && MULTI_OFF
+          ? `[A message from your Claude app, ${when} UK time. Deal with it quietly by yourself, then report in one or two short plain lines. Only if you truly need Michael's answer, ask it here in this chat in his question layout. If Sleep as Android shows he is asleep, send no message that makes a sound.]`
+          : `[Job Michael set earlier for ${when} UK time. Do it now, then report in a few plain lines. If Sleep as Android shows he is asleep, send no message that makes a sound.]`;
+        Promise.resolve(inChat(slot, () => runner({ readyState: 3 }, { text: `${head}\n\n${due.text}`, permissionMode: DEFAULT_PERMISSION_MODE, synthetic: true })))
           .then((started) => {
             const l2 = readTimed();
             const j = l2.find((x) => x.id === due.id);

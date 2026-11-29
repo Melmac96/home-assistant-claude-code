@@ -123,7 +123,7 @@ function draw(note) {
       btn('adv-no adv-acct', `${isFree ? 'Use' : 'Same on'} ${SHORTN[other.email.toLowerCase()] || other.email.split('@')[0]} account${pct}`,
         () => { send({ type: 'account_switch', id: other.id }); useModel(); done(); });
     }
-    if (c0.free && c0.free !== 'private' && !accts.free) {
+    if (c0.free && c0.free !== 'private' && !accts.free && !S.multiOff) {   // my171: it opens a second chat, so hidden while multi chat is out
       btn(c0.free === 'same' ? 'adv-yes adv-freebtn' : 'adv-no adv-freebtn', c0.free === 'same' ? 'Do it free (just as good)' : 'Do it free anyway (not as good)', () => {
         const ask = lastAsk();
         send({ type: 'new_session', mode: 'extra_free' });   // grey free chat; this chat stays open as it is

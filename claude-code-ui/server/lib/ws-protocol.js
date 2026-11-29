@@ -378,7 +378,7 @@ const handlers = {
 
   new_session(ws, msg) {
     // my170 (Michael 2026-11-28): separate chats are switched off for now; only the main window's own chat may open
-    if (MULTI_OFF && (msg.mode === 'extra_free' || msg.mode === 'alongside' || (msg.mode === 'extra' && Number(msg.win) !== 1))) {
+    if (MULTI_OFF && (msg.mode === 'extra_free' || msg.mode === 'alongside' || msg.mode === 'extra')) {   // my171: no extra chat of any kind, windows too
       send(ws, { type: 'chat_limit', max: 1, text: 'Separate chats are switched off for now. Use New chat here instead.' }); return;
     }
     // my77: Open a 2nd / 3rd chat, or a grey chat on a free account, from the New chat list (up to three chats).

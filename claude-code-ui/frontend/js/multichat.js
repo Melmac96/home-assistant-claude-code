@@ -28,6 +28,7 @@ const toast = (text) => { const t = mk('div', 'guard-toast', text); t.onclick = 
 S.chat = S.chat || null;      // the chat the next message goes to
 S.chatList = [];
 S.chatsMax = 3;
+let winOffShown = false;   // my171
 S.multiOff = false;   // my170: separate chats switched off for now (from the server)
 S.chatsWorking = 0;
 S.only = null;                // a chat shown by itself, or null = all chats together
@@ -381,7 +382,7 @@ function renderMenu() {
     menu.append(b);
   };
   item('New chat here', 'Starts this chat again. The old one is kept in Previous chats.', true, '', () => openNewChat());
-  if (S.multiOff) { menu.append(mk('div', 'chat-note', 'Separate chats are switched off for now.')); return; }   // my170
+  if (S.multiOff) return;   // my170, my171: nothing else in the list while multi chat is out
   if (WIN) {   // my161: the 2nd and 3rd chats are the Alf Ai 2 and Alf Ai 3 apps
     for (const w of [1, 2, 3]) if (w !== WIN) item(`Open ${APPNAME(w)}`, S.chatList.some((c) => (c.win || 1) === w) ? 'Its chat is open there.' : 'Opens that app. It asks which account to use.', true, '',
       () => { if (!openWin(w)) toast(`${APPNAME(w)} is not on this device yet.`); });
@@ -404,6 +405,7 @@ function renderMenu() {
 }
 newSessionBtn.onclick = (e) => {
   e.stopPropagation();
+  if (S.multiOff) { menu.classList.add('hidden'); openNewChat(); return; }   // my171 (Michael 29 Nov): multi chat taken out; New chat starts a new chat straight away
   if (!menu.classList.contains('hidden')) { menu.classList.add('hidden'); return; }
   menuInfo = null; renderMenu(); menu.classList.remove('hidden');
   send({ type: 'new_chat_menu' });
@@ -496,6 +498,7 @@ export function onChatsMessage(msg) {
       const missing = S.chatList.filter((c) => !loaded.has(c.id)).map((c) => c.id);
       if (merged() && missing.length) { for (const m of missing) loaded.add(m); send({ type: 'chat_histories', ids: missing }); }
       if (!merged()) { S.only = null; for (const k of [...loaded]) if (!ids.has(k)) loaded.delete(k); }
+      if (WIN > 1 && S.multiOff && !winOffShown) { winOffShown = true; appendInfoLine(`${APPNAME(WIN)} is switched off for now. Please use Alf Ai instead.`); }   // my171
       if (WIN) lockWin();   // my161
       renderBars();
       if (merged() !== wasMerged) markFirsts();

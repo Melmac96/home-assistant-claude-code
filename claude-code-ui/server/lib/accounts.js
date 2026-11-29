@@ -13,7 +13,7 @@ import path from 'path';
 import { execFile, spawn } from 'child_process';   // my114 spawn; my115: no spawnSync any more
 import { CLAUDE_CONFIG_DIR, DATA_DIR } from './config.js';
 import { log } from './log.js';
-import { chats } from './chats.js';   // my161
+import { chats, MULTI_OFF } from './chats.js';   // my161; my171 MULTI_OFF
 import { pinPick, chooseFree } from './my161.js';   // my161
 import { chooseAccount, tidyState, takeWarning, getPending, setPending, holdBigChat, isMain, fourthEmail, fourthWindow, five, week, isRested, restedMap, capFor } from './my90.js';   // my143; hold buttons
 const lc4 = (e) => String(e || '').toLowerCase();   // my122   // my90
@@ -224,19 +224,27 @@ export function pickChatAccount(otherAccounts, slot = null, alone = true) {
   if (!cur || modeState().free) return { email: cur ? cur.email : '', dir: null };
   const saved = listAccounts().saved;
   const used = new Set(otherAccounts);
+  const stopAll = 'Every Claude account is on hold or used up, and your Main account is at its 75% line, so I did not send this. Your message is back in the typing box. Take a hold off on the Accounts page, or wait for a reset.';
   const as = (a) => {
-    if (a.email === cur.email) return { email: cur.email, dir: null };
+    if (a.email === cur.email) return isRested(cur.email) ? { email: cur.email, dir: null, stop: stopAll } : { email: cur.email, dir: null };
+    if (MULTI_OFF) {   // my171 (Michael 29 Nov): one chat only, so it always runs on the live sign-in; a move switches that sign-in
+      const r = switchTo(a.id);
+      if (r.ok) { if (getPending()?.email === a.email) setPending(null); log('INFO', `my171: moved the one chat to ${a.email}`); return { email: a.email, dir: null, moved: !r.same }; }
+      log('WARN', `my171: could not switch to ${a.email} (${r.error || 'unknown'}); staying on ${cur.email}`);
+      return isRested(cur.email) ? { email: cur.email, dir: null, stop: stopAll } : { email: cur.email, dir: null };
+    }
     try { return { email: a.email, dir: prepareChatDir(a.id) }; }
     catch (e) { log('WARN', `my58: could not prepare a separate sign-in (${e?.message || e}); sharing the main one`); return { email: cur.email, dir: null }; }
   };
   if (saved.length < 2) return { email: cur.email, dir: null };
   // my90/my95 (Michael 2026-11-13): the account whose 5 hours reset soonest, moving on BEFORE a reply that would pass 95%; none with room = stop.
   tidyState(saved);
+  if (MULTI_OFF) { used.clear(); alone = true; }   // my171: no other chats, no windows: nothing else can be using an account
   const on = (slot && slot.account) || cur.email;   // my99: the account this chat is on now (moving costs more)
   // my161 (Michael 2026-11-27, Q3 A): the accounts picked by hand in the other windows count as in use, so a window only shares one when nothing else is left
-  for (const c of chats.values()) if (c !== slot && c.pin && !c.free) used.add(c.pin);
+  if (!MULTI_OFF) for (const c of chats.values()) if (c !== slot && c.pin && !c.free) used.add(c.pin);
   // my161 (Q1 B, Q2 A): windows 2 and 3 run on his own pick; when it cannot be used they move on to the next free account by themselves
-  if (slot && slot.pin && !slot.free) { const p = pinPick(slot, saved, used, on); if (p) return as(p); }
+  if (!MULTI_OFF && slot && slot.pin && !slot.free) { const p = pinPick(slot, saved, used, on); if (p) return as(p); }
   // cache-opt phase 2 (Michael 2026-11-20): a chat over ~45k tokens does not hop accounts (cold cache) unless its account is at the 95% hard stop.
   if (slot && slot.account && slot.ctx && slot.ctx.sid === slot.sessionId && !isRested(slot.account) && holdBigChat(slot.account, slot.ctx.tokens, saved)) {   // hold buttons: a held account never keeps a big chat
     const stayBig = saved.find((x) => x.email === slot.account);
@@ -246,11 +254,13 @@ export function pickChatAccount(otherAccounts, slot = null, alone = true) {
   // my122 (Michael 2026-11-15): every account at 75% or more = NO stop and NO move: the chat stays on its account and a red warning is shown.
   if (!pick) {
     // my143: never stay on Main past 75% or on the 4th outside its turn; then the other account with the most left
-    const okStay = (a) => a && !isMain(a.email) && !(lc4(a.email) === fourthEmail() && !(fourthWindow(saved)?.on ?? true));
+    // my171 (Michael 29 Nov: it kept using accounts he had put on hold): a held account is never stayed on either
+    const okStay = (a) => a && !isRested(a.email) && !isMain(a.email) && !(lc4(a.email) === fourthEmail() && !(fourthWindow(saved)?.on ?? true));
     const left = (a) => { const f = five(a.email), w = week(a.email); return Math.min(100 - (f.used ?? 0), 100 - (w.used ?? 0)); };
     const spare = saved.filter(okStay).sort((x, y) => left(y) - left(x))[0];
     const first = saved.find((a) => a.email === on) || saved.find((a) => a.email === cur.email);
-    const stay = (okStay(first) ? first : spare) || first || saved[0];
+    const stay = (okStay(first) ? first : spare) || (MULTI_OFF ? null : first || saved[0]);
+    if (!stay) { log('WARN', 'my171: every account is held or used up and Main is at 75%: not starting'); return { email: cur.email, dir: null, stop: stopAll }; }
     const r = as(stay);
     r.warn = takeWarning(saved);
     return r;
