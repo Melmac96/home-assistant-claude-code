@@ -352,3 +352,9 @@ body.win-empty #messages,body.win-empty #input-form,body.win-empty .h6-bar,body.
    (on a shorter bar it used to, and the top line was cut off). Measured: 2 lines leave the same small gap above and below. */
 .alf-wd{font-size:.68em;height:2.884em}
 .h6-bar.has-alf .alf{top:max(0px,calc(50% - var(--alf) / 2));margin-top:0}
+.h6-bar.has-alf .alf{top:max(0px,calc(50% - var(--alf) / 2));margin-top:0}
+/* my182 (Michael 29 Nov 2026 ~21:55 UK, from his screenshot: "change the spacing in between the lines so it fits properly every time"):
+   more room between the 2 lines (1.4) and a 4px gap above them, so the tops of the letters and the tails of g, y and p are never cut,
+   at any text size. Alf starts 4px under the word space. */
+.alf-wd{top:4px;line-height:1.4;height:3.1em}
+.h6-bar.has-alf .alf img[src*="/sq/"]{top:calc(2.108em + 8px);height:calc(100% - 2.108em - 8px)}
