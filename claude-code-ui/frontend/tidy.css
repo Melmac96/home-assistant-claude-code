@@ -343,3 +343,7 @@ body.win-empty #messages,body.win-empty #input-form,body.win-empty .h6-bar,body.
 .h178-nx.hidden{display:none}
 .h6-bar.has-alf .h7-l2{display:flex;align-items:center;gap:6px;min-width:0}.h6-bar.has-alf .h7-l2.hidden{display:none}
 .h6-bar.has-alf .h6-r1{padding-left:20px}   /* my178: the step line starts at the same edge as the lines with icons (14px icon + 6px gap) */
+/* my179 (Michael 29 Nov 2026, from his screenshot): the words above Alf are green, and the plain 'Finished' / 'Working' line beside him
+   is gone (the words above Alf say it); the step line still shows when there is a real step */
+.alf-wd{color:#46bb68}
+.h6-bar.has-alf .h6-r1.h178-off{display:none}

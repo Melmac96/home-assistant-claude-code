@@ -249,6 +249,7 @@ function drawFinished() {
   const add = addedCount();
   bar.classList.remove('hidden'); bar.classList.add('h6-done');
   bStep.textContent = 'Finished';
+  r1.classList.add('h178-off');   // my179 (Michael 29 Nov): the words above Alf already say it, so no 'Finished' beside him
   bNow.textContent = ''; drawTrack(0, 0);
   const took = lastTookMs() || lastTook;   // my112: the server's time for the last turn, else this page's own
   setL2([took ? `⏱ Took ${mmss(took)}` : '', turnCostText()].filter(Boolean).join(' · '));   // my138: line 2
@@ -283,6 +284,7 @@ function drawBar(show, hasStep, n, t, now, est, took) {
   if (!show && !add) { drawFinished(); return; }
   bar.classList.remove('hidden', 'h6-done');
   bStep.textContent = hasStep ? `Step ${n} of ${t}` : 'Working';
+  r1.classList.toggle('h178-off', !hasStep);   // my179: the step line only when there is a real step ('Working' is above Alf)
   bNow.textContent = hasStep ? (stepData[2] || '') : '';   // my111 Look A: line 1 = the step
   drawTrack(hasStep ? n : 0, hasStep ? t : 0);   // my138
   const act = plainAction(S.lastTool), c = turnTools();
