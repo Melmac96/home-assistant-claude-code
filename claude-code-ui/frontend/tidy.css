@@ -321,3 +321,8 @@ body.win-empty #messages,body.win-empty #input-form,body.win-empty .h6-bar,body.
 .alf img[src*="/w"]{transform:none}
 /* my165 (Michael 28 Nov 2026, Look A): reset time under every account bar */
 .acc-rs{display:flex;flex-direction:column;align-items:center;gap:1px;margin-top:6px;text-align:center}.acc-rs span{font-size:12px;color:#78808a}.acc-rs b{font-size:14px;font-weight:700;color:#9c9d9e;white-space:nowrap}.acc-wide .acc-rs{flex-direction:row;justify-content:center;gap:6px}.acc-wide .acc-rs span{font-size:14px}
+
+/* Michael 29 Nov 2026 (his Q3 A): the Alf in the working bar TWICE as big. my173.
+   Alf was the full inside height of the 3-line bar (3.846em + 10px); now double that, and the bar grows with him so he is never cut off.
+   Drawn at this size from the first frame (no jump). */
+.h6-bar.has-alf{--alf:calc((3.846em + 10px) * 2);--alfw:calc(var(--alf) * 1.7833);min-height:calc((3.846em + 10px) * 2 + 2px)}
