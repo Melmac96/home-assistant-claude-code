@@ -358,3 +358,9 @@ body.win-empty #messages,body.win-empty #input-form,body.win-empty .h6-bar,body.
    at any text size. Alf starts 4px under the word space. */
 .alf-wd{top:4px;line-height:1.4;height:3.1em}
 .h6-bar.has-alf .alf img[src*="/sq/"]{top:calc(2.108em + 8px);height:calc(100% - 2.108em - 8px)}
+/* my184 (Michael 30 Nov 2026 ~06:50 UK, his screenshot 06:47 'Making a backup' cut at top & bottom, his words: "change it to a different
+   font with less of a gap between the lines & make its box fit the space it has so it never does it"): the words above Alf are now Inter
+   (shorter tops and tails than Comfortaa), lines closer (1.12), and the word box no longer cuts anything off (nothing hidden); the box is
+   exactly 2 lines tall and Alf starts 3px under it, so nothing moves when the words change. Measured at phone size: 2 lines fit with room. */
+.alf-wd{font-family:'MS Inter',sans-serif;font-weight:500;line-height:1.12;top:3px;height:2.4em;overflow:visible}
+.h6-bar.has-alf .alf img[src*="/sq/"]{top:calc(1.632em + 6px);height:calc(100% - 1.632em - 6px)}
