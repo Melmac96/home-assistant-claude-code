@@ -1,5 +1,5 @@
 name: "Alf Ai"
-version: "1.17.0-my182"
+version: "1.17.0-my183"
 slug: "my-claude-code-ui"
 description: "Claude Code in your browser with Home Assistant integration and mobile-friendly chat UI."
 url: "https://github.com/Melmac96/home-assistant-claude-code"
@@ -56,6 +56,9 @@ backup_exclude:
   - "android-sdk/**"
   - "translator/venv"
   - "translator/venv/**"
+  # Michael 30 Nov 2026 (his A & B): the old chat store is copied to the WD drive every night (chats_to_wd.py)
+  - "chat-archive-safe"
+  - "chat-archive-safe/**"
 options:
   anthropic_api_key: ""
   default_permission_mode: ask
