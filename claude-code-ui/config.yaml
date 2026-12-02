@@ -1,5 +1,5 @@
 name: "Alf Ai"
-version: "1.17.0-my184"
+version: "1.17.0-my185"
 slug: "my-claude-code-ui"
 description: "Claude Code in your browser with Home Assistant integration and mobile-friendly chat UI."
 url: "https://github.com/Melmac96/home-assistant-claude-code"
