@@ -9,7 +9,7 @@ const fmt = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/London', hourCy
 const all = emails();
 function pick(w) {
   w = String(w || '').toLowerCase();
-  if (w === '2nd') w = 'thereades.uk@gmail.com'; if (w === '3rd') w = 'rf.mike@gmail.com'; if (w === '4th') w = 'readerufus@gmail.com'; if (w === '5th') w = 'rufusreade1969@gmail.com';
+  if (w === '2nd') w = 'thereades.uk@gmail.com'; if (w === '3rd') w = 'rf.mike1969@gmail.com'; if (w === 'going' || w === 'Going') w = 'rf.mike@gmail.com'; if (w === '4th') w = 'readerufus@gmail.com'; if (w === '5th') w = 'rufusreade1969@gmail.com';
   if (w === 'main') w = (JSON.parse(readFileSync('/data/haai-prefs.json', 'utf8')).mainAccount || 'thereades@gmail.com').toLowerCase();
   const hit = all.filter((e) => e.toLowerCase() === w);
   const part = hit.length ? hit : all.filter((e) => e.toLowerCase().includes(w));
