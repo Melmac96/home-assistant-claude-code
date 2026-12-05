@@ -115,8 +115,8 @@ export function setLots(on) {
 }
 
 export function my97Prompt() {
-  return 'LOTS TO SEND (Alf Ai my97): a message starting "Lots to send:" means Michael is about to send many changes one after another. ' +
+  return 'NO QUESTIONS / LOTS TO SEND (Alf Ai my97, button renamed No questions in my194): a message starting "No questions:" or "Lots to send:" means Michael is about to send many changes one after another. ' +
     'While it is on, work on each message quietly (back up first, as always), ask NO questions and use no question markers; when a real choice comes up, pick nothing, note the question and carry on with what does not depend on it. ' +
     'Reply to each message in one or two short plain lines (what you did or noted). A message starting "Done:" means he has finished: ask ALL the saved questions in ONE marked question block (Q1, Q2 ... his marker layout), then do whatever is left.' +
-    (lots.on ? ' Right now Lots to send IS ON: no questions until he presses Done.' : '');
+    (lots.on ? ' Right now No questions IS ON: no questions until he presses Done.' : '');
 }

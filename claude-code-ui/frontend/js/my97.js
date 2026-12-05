@@ -27,7 +27,7 @@ document.head.append(css);
 
 let on = false, count = 0;
 const box = mk('span', 'h97');
-const lots = mk('button', 'attach-btn h97-lots'); lots.type = 'button'; lots.title = 'Lots to send'; lots.setAttribute('aria-label', 'Lots to send');
+const lots = mk('button', 'attach-btn h97-lots'); lots.type = 'button'; lots.title = 'No questions'; lots.setAttribute('aria-label', 'No questions');   // my194: renamed from Lots to send (his Q1 A, 5 Dec 2026)
 const hand = mk('button', 'attach-btn h97-hand'); hand.type = 'button'; hand.title = "U decide (I'm going away)"; hand.setAttribute('aria-label', "U decide (I'm going away)");
 hand.innerHTML = svg(HAND, 18);
 box.append(lots, hand);
@@ -39,16 +39,16 @@ inputForm.before(strip);
 function draw() {
   lots.classList.toggle('h97-done', on);
   lots.innerHTML = on ? svg(TICK, 15) + 'Done' : svg(STACK, 18);
-  lots.title = on ? 'Done: ask me your questions now' : 'Lots to send';
+  lots.title = on ? 'Done: ask me your questions now' : 'No questions';
   strip.classList.toggle('hidden', !on);
-  stxt.textContent = `Lots to send is on${count ? ': ' + count + (count === 1 ? ' message' : ' messages') + ' so far' : ''}. No questions until you press Done.`;
+  stxt.textContent = `No questions is on${count ? ': ' + count + (count === 1 ? ' message' : ' messages') + ' so far' : ''}. No questions until you press Done.`;
   hand.style.display = isAway() ? 'none' : '';
 }
 lots.onclick = () => {
-  if (!S.isConnected) { appendInfoLine('No connection, so Lots to send was not changed. Try again when Alf Ai is back.'); return; }   // my115
+  if (!S.isConnected) { appendInfoLine('No connection, so No questions was not changed. Try again when Alf Ai is back.'); return; }   // my115
   if (!on) {
     on = true; count = 0; draw(); wsSend({ type: 'lots_set', on: true });
-    sendText("Lots to send: I'm listing changes. Work on each one quietly in the background, ask me no questions, and keep your questions until I press Done.");
+    sendText("No questions: I'm listing changes. Work on each one quietly in the background, ask me no questions, and keep your questions until I press Done.");
     setTimeout(() => { count = 0; draw(); }, 20);   // the first message is the button's own, not one of his
   } else {
     on = false; draw(); wsSend({ type: 'lots_set', on: false });
