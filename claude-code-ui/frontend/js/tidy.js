@@ -10,7 +10,7 @@
  *   extras: A/B/C answer chips, jump-to-latest arrow, big faint name on an empty chat
  */
 import { S } from './state.js';
-import { every, mk } from './util.js';   // my115
+import { every, mk, wsSend } from './util.js';   // my115; my192 wsSend for tap counts
 import { MODEL_LABELS } from './model.js';   // my108
 import { openNewChat } from './quick.js';
 import { messagesEl, promptInput, modelSelect, effortSelect, statusDot } from './dom.js';
@@ -324,7 +324,7 @@ moreBtn.onclick = () => {
     const r = mk('button', 'tidy-row'); r.type = 'button';
     const ic = b.querySelector('svg'); if (ic) { const c = ic.cloneNode(true); c.setAttribute('width', 18); c.setAttribute('height', 18); r.append(c); } else if (b.textContent.trim().length <= 3) r.append(mk('span', null, b.textContent.trim()));
     r.append(mk('span', 'tidy-r1', label));
-    r.onclick = () => { closeAll(); setTimeout(() => b.click(), 0); };   // my59: click after this tap finishes, or the page-wide click closes Quick replies at once
+    r.onclick = () => { wsSend({ type: 'menu_tap', name: label }); closeAll(); setTimeout(() => b.click(), 0); };   // my192: every tap counted   // my59: click after this tap finishes, or the page-wide click closes Quick replies at once
     more.append(r);
   }
   // my191: groups other files add (Explain it, Another way, Last finished job)
@@ -334,7 +334,7 @@ moreBtn.onclick = () => {
       const r = mk('button', 'tidy-row'); r.type = 'button';
       const m = label.match(/^(\S+)\s+(.+)$/u), sym = m && !/\w/.test(m[1]) ? m[1] : '';   // a leading symbol goes in the icon place, so every word lines up
       r.append(mk('span', 'h191-ic', sym), mk('span', 'tidy-r1', sym ? m[2] : label));
-      r.onclick = () => { closeAll(); setTimeout(fn, 0); };
+      r.onclick = () => { wsSend({ type: 'menu_tap', name: label }); closeAll(); setTimeout(fn, 0); };   // my192: every tap counted
       more.append(r);
     }
   };

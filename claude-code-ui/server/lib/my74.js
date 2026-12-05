@@ -137,6 +137,14 @@ export function ruleBroken(text) {
   try { appendFileSync(RULE_LOG, `${ukNow()} UK | reply that broke a rule: ${t}\n`); } catch (e) { log('WARN', `rule log failed: ${e?.message || e}`); }
 }
 
+// my192 (Michael 5 Dec 2026): how often each 3-dot menu item (and Broke a rule) is tapped, so unused ones can go later
+const TAPS = '/data/haai-menu-taps.json';
+export function menuTap(name) {
+  const n = String(name || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+  if (!n) return;
+  try { const o = readJson(TAPS, {}); o[n] = { count: ((o[n] && o[n].count) || 0) + 1, last: ukNow(), first: (o[n] && o[n].first) || ukNow() }; saveJson(TAPS, o); } catch (e) { log('WARN', `menu tap count failed: ${e?.message || e}`); }
+}
+
 // ── H20 Quick jobs saved by Claude from the command line ─────────────────────
 let quickMtime = null;
 function quickTick() {

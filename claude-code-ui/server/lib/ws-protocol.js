@@ -37,7 +37,7 @@ import { getAdvisor, setAdvisor } from './advisor.js';   // my42
 import { listReminders, removeReminder, startReminders } from './batch1.js';   // my45
 import { getBrief, startBrief } from './batch2.js';   // my46
 import { startMainNight } from './my188.js';   // my188
-import { getWhatsNew, whatsNewSeen, jobCosts, turnCosts, ruleBroken, startMy74 } from './my74.js';   // my74
+import { getWhatsNew, whatsNewSeen, jobCosts, turnCosts, ruleBroken, startMy74, menuTap } from './my74.js';   // my74
 import { startQuiet, quietState, clearHeld } from './batch5.js';   // my49
 import { listOvernight, addOvernight, removeOvernight, clearOvernightDone, startOvernight } from './batch4.js';   // my48
 import { takeScreenshot } from './screen.js';   // my47
@@ -513,7 +513,8 @@ const handlers = {
 
   // my28: quick jobs and replies, Waiting for you, search, Continue this job
   whatsnew_seen(_ws) { whatsNewSeen(); },   // my74
-  rule_broken(_ws, msg) { ruleBroken(msg.text); },   // my74
+  rule_broken(_ws, msg) { ruleBroken(msg.text); menuTap('Broke a rule'); },   // my74; my192 counted
+  menu_tap(_ws, msg) { menuTap(msg.name); },   // my192: 3-dot menu taps counted
   away_set(_ws, msg) { setAway(!!msg.on); },   // my96
   lots_set(_ws, msg) { setLots(!!msg.on); },   // my97
   messages_get(ws) { send(ws, { type: 'messages_list', list: getMessages() }); },   // my93 H2

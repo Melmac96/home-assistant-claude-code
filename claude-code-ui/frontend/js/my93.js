@@ -27,7 +27,14 @@ css.textContent = `
 document.head.append(css);
 
 // ── H3 Remember this ─────────────────────────────────────────────────────────
+// my192 (Michael 5 Dec 2026, his Q1 A): no Remember button under his messages; it is in the 3-dot menu
+(window.haaiMore = window.haaiMore || []).push((add) => {
+  const b = [...messagesEl.querySelectorAll('.bubble-user')].filter((x) => x.offsetParent && !x.classList.contains('h74-wait')).pop();
+  const txt = b ? [...b.querySelectorAll(':scope > .bubble-content > div:not(.bubble-attachments)')].map((d) => d.textContent).join('\n').trim() : '';
+  if (txt && !/^(Remember this:|That broke a rule)/.test(txt)) add('Remember', [['\u{1F4CC} Remember my last message', () => sendText(`Remember this: "${txt.slice(0, 1500)}"`)]]);
+});
 function addRemember(b) {
+  return;   // my192
   if (b.querySelector(':scope > .h93-rem') || b.classList.contains('h74-wait')) return;
   const txt = [...b.querySelectorAll(':scope > .bubble-content > div:not(.bubble-attachments)')].map((d) => d.textContent).join('\n').trim();
   if (!txt || /^(Remember this:|That broke a rule)/.test(txt)) return;
