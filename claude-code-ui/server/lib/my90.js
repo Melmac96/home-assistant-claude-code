@@ -187,6 +187,9 @@ export function pairTurn(saved, q = readJson(QUOTA) || {}) {
   }
   return best;
 }
+/** my193: within a pair, a week that resets more than PAIR_GAP before the other one is used first, even part-way through a chat. */
+const PAIR_GAP = 6 * 3600000;
+const sooner = (e1, e2) => { const q = readJson(QUOTA) || {}; const t1 = nextWeekReset(e1, q) || Infinity, t2 = nextWeekReset(e2, q) || Infinity; return t2 - t1 > PAIR_GAP; };
 /** my188: 0 = in the pair whose turn it is, 1 = the other pair (or reset unknown), 2 = Main. */
 export function rankOf(email, turn) {
   if (isMain(email)) return 2;
@@ -228,7 +231,9 @@ export function chooseAccount(saved, exclude = new Set(), current = null, opts =
   }
   open.sort((x, y) => x.rank - y.rank || x.reset - y.reset || (x.f.resetsAt || Infinity) - (y.f.resetsAt || Infinity));
   const cur = current && open.find((x) => lc(x.a.email) === lc(current));
-  if (cur && cur.rank === open[0].rank) return cur.a;   // within the same pair a chat stays put (a move = a long re-read)
+  // my193 (Michael 5 Dec 2026, 'The 3rd account resets tomoro at 2am so why isnt that being used the most'): within the same pair a chat
+  // stays put (a move = a long re-read) ONLY while its week resets within PAIR_GAP of the one that resets soonest; else it moves to that one.
+  if (cur && cur.rank === open[0].rank && cur.reset - open[0].reset <= PAIR_GAP) return cur.a;
   return open[0].a;
 }
 
@@ -287,6 +292,7 @@ export function holdBigChat(email, tokens, saved = null) {
   if (saved) {
     const best = chooseAccount(saved, new Set(), email), turn = pairTurn(saved);   // my188: back to the pair whose turn it is, and off Main, always win
     if (best && lc(best.email) !== lc(email) && (rankOf(best.email, turn) < rankOf(email, turn) || isMain(email))) return false;
+    if (best && lc(best.email) !== lc(email) && rankOf(best.email, turn) === rankOf(email, turn) && sooner(best.email, email)) return false;   // my193
     if (!best && isMain(email)) return false;
   }
   return true;
