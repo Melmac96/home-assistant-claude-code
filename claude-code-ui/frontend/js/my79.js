@@ -75,7 +75,8 @@ function drawChecks() {
     const row = mk('div', 'h2-row'); row.append(agree, again); r.append(row);
     chk.append(r);
   }
-  if (!chk.isConnected) messagesEl.append(chk);
+  // my189 (Michael 5 Dec 2026): the card no longer goes at the end of the chat (he had to scroll back past it to
+  // find the end of the reply). The checks stay on the Waiting list and in the morning line.
 }
 function onChecks(list) {
   checks = Array.isArray(list) ? list : [];
@@ -85,7 +86,6 @@ function onChecks(list) {
   for (const k of Object.keys(seen)) if (!checks.some((c) => c.id === k)) delete seen[k];
   try { localStorage.setItem(SEEN, JSON.stringify(seen)); } catch { /* full */ }
   drawChecks();
-  if (added) chk.scrollIntoView({ block: 'end', behavior: 'smooth' });
 }
 
 // ── H9 typing follows him ────────────────────────────────────────────────────

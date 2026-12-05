@@ -64,9 +64,27 @@ function goTo(pos) {
   messagesEl.scrollTop = Math.max(0, off + (pos.frac || 0) * b.offsetHeight);
 }
 
+// my189 (Michael 5 Dec 2026): when a chat has something new since this device last showed it (a new reply, or a
+// chat this device has never shown, like one Alf Ai moved to), it always opens at the END of the newest reply,
+// never at a place saved earlier or on the other device.
+const SEEN_N = 'haai-seen-n';
+const seenN = () => { try { return JSON.parse(localStorage.getItem(SEEN_N) || '{}') || {}; } catch { return {}; } };
+const countOf = (msg) => (msg && msg.sid && Array.isArray(msg.items) ? msg.items.length : 0);
+function isNew(msg) { const n = countOf(msg); return n > 0 && !(seenN()[msg.sid] >= n); }
+function markSeen(msg) {
+  const n = countOf(msg);
+  if (!n) return;
+  const m = seenN();
+  delete m[msg.sid]; m[msg.sid] = n;
+  const k = Object.keys(m);
+  for (const x of k.slice(0, Math.max(0, k.length - 50))) delete m[x];
+  try { localStorage.setItem(SEEN_N, JSON.stringify(m)); } catch { /* full */ }
+}
+
 // my82: will this chat end up at the bottom once drawn? (only then may the older part wait)
 export function endsAtBottom(msg) {
   const pos = msg.scrollPos;
+  if (isNew(msg)) return true;   // my189
   const use = pos && (firstRender || msg.sid !== sid || pos.dev !== DEV);
   return use ? !!pos.bottom : !!S.stickToBottom;
 }
@@ -76,8 +94,15 @@ export function afterHistory(msg) {
   const changed = msg.sid !== sid;
   sid = msg.sid || null;
   const pos = msg.scrollPos;
+  const fresh = isNew(msg);   // my189
+  markSeen(msg);
   const use = pos && (firstRender || changed || pos.dev !== DEV);
   firstRender = false;
+  if (fresh) {
+    goTo({ bottom: true });
+    setTimeout(() => { if (Date.now() - userAt > 1500) goTo({ bottom: true }); }, 400);
+    return;
+  }
   if (!use) return;
   goTo(pos);
   // Pictures and long code can grow after drawing: settle once more.
