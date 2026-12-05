@@ -44,7 +44,7 @@ import { applyStepUp, noteStepUpText, modelPrompt } from './stepup.js';   // my1
 import { batch1Prompt } from './batch1.js';   // my45
 import { batch2Prompt } from './batch2.js';   // my46
 import { my74Prompt, noteDoneText, noteJobUsage, finishTurn } from './my74.js';   // my74
-import { checkRun, recordUsage, recordReplyCost, pctOf, five, takeWarning, getPending, setPending, setManual } from './my90.js';   // my90, my95, my99, my122
+import { checkRun, recordUsage, recordReplyCost, pctOf, five, takeWarning, getPending, setPending, setManual, isMain, asleepNow, soonestBack, noteMainNight, countMainJob } from './my90.js';   // my90, my95, my99, my122, my188
 import { freshenQuota, renewDone } from './extras.js';   // my99, my115
 import { listAccounts, switchTo } from './accounts.js';   // my90, my123
 import { noteReply } from './my148.js';   // my148: exact tokens per account
@@ -269,6 +269,15 @@ async function runQueryInner(ws, { text, permissionMode, model, effort, add, aut
       // my115: his message is kept: it goes back into the typing box so he never has to type it again.
       if (!synthetic && autoAttempts === 0) broadcast({ type: 'draft_back', text, chat: slot.id });
       notify('stopped', { title: 'Alf Ai stopped: accounts used up', message: acct.stop.slice(0, 200) });
+      // my188 (Michael 5 Dec): asleep, a job Alf Ai started by itself waits for the first account back, then starts again by itself
+      if (synthetic && acct.waitUntil && asleepNow()) {
+        const delay = Math.max(60000, acct.waitUntil - Date.now() + 60000);
+        log('INFO', `my188: chat ${slot.id} waits ${Math.round(delay / 60000)} min for an account to be back (asleep, Main kept free)`);
+        setTimeout(() => {
+          if (slot.query) { log('INFO', 'my188: wait over, but a run already started'); return; }
+          inChat(slot, () => runQuery({ readyState: 3 }, { text, permissionMode: permissionMode || DEFAULT_PERMISSION_MODE, model, effort, synthetic: true }));
+        }, delay);
+      }
       chatHooks.changed();
       return notStarted(slot);
     }
@@ -609,6 +618,11 @@ async function runQueryInner(ws, { text, permissionMode, model, effort, add, aut
         broadcast({ type: 'rate_limit', ...runtime.lastUsage });
         try { if (!acct.free) addChatCost(slot, acct.email, info.unifiedWindows); } catch (e) { log('WARN', `my77: chat cost failed: ${e?.message || e}`); }   // my77: cost so far on the chat's tab (before the store moves on)
         try { if (!acct.free) noteUsage(info.unifiedWindows, acct.email); } catch (e) { log('WARN', `my40: quota save failed: ${e?.message || e}`); }   // my40: Accounts quota, account in use; my77: this chat's own account
+        try {   // my188: what Main is used for while he sleeps, for the morning message
+          const uw = info.unifiedWindows || {};
+          if (!acct.free && isMain(acct.email) && asleepNow() && (uw.five_hour?.utilization != null || uw.seven_day?.utilization != null))
+            noteMainNight(uw.five_hour?.utilization != null ? pctOf(uw.five_hour.utilization) : null, uw.seven_day?.utilization != null ? pctOf(uw.seven_day.utilization) : null);
+        } catch (e) { log('WARN', `my188: Main night note failed: ${e?.message || e}`); }
         // my90/my95: the account is chosen BEFORE each reply so the reply fits under 95%; only if a reply still reaches
         // 95% of its 5 hours (the safety net) is it stopped and carried on with the next account,
         // or stopped altogether when every account is at its limit.
@@ -623,6 +637,7 @@ async function runQueryInner(ws, { text, permissionMode, model, effort, add, aut
             const busy = new Set(runningChats().filter((x) => x !== slot && x.account && !x.free).map((x) => x.account));
             const refused = info.status === 'rejected' && info.rateLimitType === 'five_hour';   // my99: a refusal always moves on
             const r = checkRun(acct.email, used, listAccounts().saved, busy, refused);
+            if (r && r.move && r.finishOnMain) { slot.mainFinish = true; log('INFO', 'my188: asleep and the other 4 are out: this reply finishes on Main, then Alf Ai waits'); }
             if (r && r.move) { slot.cycleMove = { from: acct.email, to: r.move.email, used: Math.round(refused ? Math.max(used, 100) : used) }; log('WARN', `my90: ${acct.email} at ${Math.round(used)}%${refused ? ' (limit reached)' : ''} - stopping this reply, carrying on with ${r.move.email}`); abortController.abort(); }
             else if (r && r.stop) { slot.cycleStop = r.stop; log('WARN', `my90: ${r.stop}`); if (!refused) abortController.abort(); }   // my99: all full + refused = auto-continue waits for the reset
           }
@@ -630,6 +645,10 @@ async function runQueryInner(ws, { text, permissionMode, model, effort, add, aut
         try { noteJobUsage(event.session_id || runtime.activeSessionId, info.unifiedWindows); } catch {}   // my74: job cost
         if (info.status === 'rejected' && info.rateLimitType === 'five_hour' && info.resetsAt) {
           limitHit = { resetsAt: info.resetsAt, rateLimitType: info.rateLimitType };
+          try {   // my188: carry on when the FIRST of the other accounts is back, not only this one (never sooner than 5 minutes)
+            const sb = soonestBack(listAccounts().saved);
+            if (sb && sb.at / 1000 < info.resetsAt) limitHit.resetsAt = Math.max(Math.round(sb.at / 1000), Math.round(Date.now() / 1000) + 300);
+          } catch (e) { log('WARN', `my188: soonest reset unknown: ${e?.message || e}`); }
           log('WARN', `usage limit reached (five_hour); resets at ${new Date(info.resetsAt * 1000).toISOString()}`);
         }
 
@@ -768,6 +787,8 @@ async function runQueryInner(ws, { text, permissionMode, model, effort, add, aut
     // my122: a reply just finished: if every account is now at 75%+ the red warning shows (at most once every 30 minutes)
     try { if (!acct.free && !fm) { const w = takeWarning(listAccounts().saved); if (w) broadcast({ type: 'cycle_warn', ...w }); } } catch (e) { log('WARN', `my122: warning check failed: ${e?.message || e}`); }
     setTimeout(applyPendingSwitch, 1500);   // my123: the account he picked while busy takes over now the turn is over
+    // my188: the reply that was finishing on Main while he slept is done: from now on Alf Ai waits for a reset instead
+    if (!slot.cycleMove && slot.mainFinish) { slot.mainFinish = false; if (isMain(acct.email)) { try { countMainJob(); } catch { /* not important */ } } log('INFO', 'my188: finished on Main; waiting for a reset from now on'); }
     if (slot.cycleMove) {
       const mv = slot.cycleMove; slot.cycleMove = null;
       broadcast({ type: 'cycle_moved', from: mv.from, to: mv.to, used: mv.used, chat: slot.id });
@@ -783,6 +804,21 @@ async function runQueryInner(ws, { text, permissionMode, model, effort, add, aut
       const text = slot.cycleStop; slot.cycleStop = null;
       broadcast({ type: 'cycle_stop', text, chat: slot.id });
       notify('stopped', { title: 'Alf Ai stopped: accounts used up', message: text.slice(0, 200) });
+      // my188: asleep, a reply stopped part-way carries on by itself when the first account is back (Main is never used to wait)
+      try {
+        const sb = asleepNow() && !limitHit ? soonestBack(listAccounts().saved) : null;
+        if (sb) {
+          const delay = Math.max(60000, sb.at - Date.now() + 60000);
+          log('INFO', `my188: reply stopped while asleep; carrying on in ${Math.round(delay / 60000)} min when ${sb.email} is back`);
+          setTimeout(() => {
+            if (slot.query) { log('INFO', 'my188: wait over, but a run already started'); return; }
+            inChat(slot, () => runQuery({ readyState: 3 }, {
+              text: '(Alf Ai: your last reply was stopped part-way because every Claude account had run out and Main is kept free. An account is back now. Carry on with the same job exactly where you stopped. First check whether the last step finished, and redo it only if it did not.)',
+              permissionMode: permissionMode || DEFAULT_PERMISSION_MODE, model, effort, synthetic: true,
+            }));
+          }, delay);
+        }
+      } catch (e) { log('WARN', `my188: could not plan the carry-on: ${e?.message || e}`); }
     }
 
     if (limitHit && !abortController.signal.aborted) {

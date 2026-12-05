@@ -15,7 +15,7 @@ import { CLAUDE_CONFIG_DIR, DATA_DIR } from './config.js';
 import { log } from './log.js';
 import { chats, MULTI_OFF } from './chats.js';   // my161; my171 MULTI_OFF
 import { pinPick, chooseFree } from './my161.js';   // my161
-import { chooseAccount, tidyState, takeWarning, getPending, setPending, holdBigChat, isMain, fourthEmail, fourthWindow, five, week, isRested, restedMap, capFor } from './my90.js';   // my143; hold buttons
+import { chooseAccount, tidyState, takeWarning, getPending, setPending, holdBigChat, isMain, fourthEmail, fourthWindow, five, week, isRested, restedMap, capFor, outText, soonestBack, pairTurn } from './my90.js';   // my188 outText, soonestBack   // my143; hold buttons
 const lc4 = (e) => String(e || '').toLowerCase();   // my122   // my90
 
 const DIR = path.join(DATA_DIR, 'claude-accounts');
@@ -146,7 +146,7 @@ export function listAccounts() {
   const pend = getPending();   // my123: a switch he asked for while Alf Ai was busy, due after the current turn
   // Hold buttons (Michael 23 Nov 2026): which accounts are held, each one's own limit, and the 4th account's turn
   for (const a of saved) { a.cap = capFor(a.email); a.cap5 = capFor(a.email, 'five'); }   // my172: own line for the 5 hours
-  let turn = null; try { const w = fourthWindow(saved); if (w) turn = { email: fourthEmail(), ...w }; } catch { /* no turn known */ }
+  let turn = null; try { const t = pairTurn(saved); if (t) turn = { emails: [...t.emails], day: t.day, at: t.at }; } catch { /* no turn known */ }   // my188: the pair whose turn it is
   return { current: cur, saved, mode: modeState(), pending: pend ? { id: pend.id, email: pend.email } : null, held: restedMap(), turn };
 }
 
@@ -224,7 +224,7 @@ export function pickChatAccount(otherAccounts, slot = null, alone = true) {
   if (!cur || modeState().free) return { email: cur ? cur.email : '', dir: null };
   const saved = listAccounts().saved;
   const used = new Set(otherAccounts);
-  const stopAll = 'Every Claude account is on hold or used up, and your Main account is at its line (90% of 5 hours or 75% of 7 days), so I did not send this. Your message is back in the typing box. Take a hold off on the Accounts page, or wait for a reset.';
+  const stopAll = 'Every Claude account is on hold or used up, and your Main account is at its line (50% of 5 hours or 7 days), so I did not send this. Your message is back in the typing box. Take a hold off on the Accounts page, or wait for a reset.';   // my188
   const as = (a) => {
     if (a.email === cur.email) return isRested(cur.email) ? { email: cur.email, dir: null, stop: stopAll } : { email: cur.email, dir: null };
     if (MULTI_OFF) {   // my171 (Michael 29 Nov): one chat only, so it always runs on the live sign-in; a move switches that sign-in
@@ -250,20 +250,19 @@ export function pickChatAccount(otherAccounts, slot = null, alone = true) {
     const stayBig = saved.find((x) => x.email === slot.account);
     if (stayBig) { log('INFO', `cache-opt: chat is ${Math.round(slot.ctx.tokens / 1000)}k tokens, stays on ${slot.account} (no cold-cache hop)`); return as(stayBig); }
   }
-  const pick = chooseFree(saved, used, on);   // my161: shares a window's account before using the 4th outside its turn
-  // my122 (Michael 2026-11-15): every account at 75% or more = NO stop and NO move: the chat stays on its account and a red warning is shown.
+  const pick = chooseFree(saved, used, on) || (slot && slot.mainFinish ? chooseAccount(saved, used, on, { allowMain: true }) : null);   // my161; my188: Main only to finish a reply part-way while he sleeps
+  // my188 (Michael 5 Dec 2026): nothing usable (the other 4 out, Main kept free): never stay on a used-up account. Sit on Main while waiting
+  // (it does no work there), stop, and say which account is back next and when. Asleep, a job Alf Ai started by itself waits (run-query.js).
   if (!pick) {
-    // my143: never stay on Main past 75% or on the 4th outside its turn; then the other account with the most left
-    // my171 (Michael 29 Nov: it kept using accounts he had put on hold): a held account is never stayed on either
-    const okStay = (a) => a && !isRested(a.email) && !isMain(a.email) && !(lc4(a.email) === fourthEmail() && !(fourthWindow(saved)?.on ?? true));
-    const left = (a) => { const f = five(a.email), w = week(a.email); return Math.min(100 - (f.used ?? 0), 100 - (w.used ?? 0)); };
-    const spare = saved.filter(okStay).sort((x, y) => left(y) - left(x))[0];
-    const first = saved.find((a) => a.email === on) || saved.find((a) => a.email === cur.email);
-    const stay = (okStay(first) ? first : spare) || (MULTI_OFF ? null : first || saved[0]);
-    if (!stay) { log('WARN', 'my171: every account is held or used up and Main is at 75%: not starting'); return { email: cur.email, dir: null, stop: stopAll }; }
-    const r = as(stay);
-    r.warn = takeWarning(saved);
-    return r;
+    const text = outText(saved, isMain(on));
+    let email = cur.email;
+    const m = saved.find((a) => isMain(a.email));
+    if (MULTI_OFF && m && !isRested(m.email) && !isMain(cur.email)) {
+      const r = switchTo(m.id);
+      if (r.ok) { email = m.email; log('INFO', 'my188: the other 4 are out: sitting on Main while waiting (no work on it)'); }
+    }
+    log('WARN', `my188: not starting: ${text}`);
+    return { email, dir: null, stop: text, waitUntil: soonestBack(saved)?.at || null, parked: email !== cur.email };
   }
   // A lone chat moves the live sign-in too, so the header and the Accounts menu show the account really in use.
   if (alone && !used.size && pick.email !== cur.email) {

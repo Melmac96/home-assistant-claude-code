@@ -102,7 +102,7 @@ function drawTiles() {
     const t = mk('div', 'acc-tile' + (wide ? ' acc-wide' : '') + (isHeld ? ' acc-held' : a.active ? ' acc-on' : ''));
     t.append(mk('div', 'acc-big', shortName(a.email)), mk('div', 'acc-temail', wide ? a.email : a.email.split('@')[0]));
     const due = msg.pending && msg.pending.email === a.email;
-    const myTurn = turn && turn.email === e && turn.on;
+    const myTurn = !!(turn && turn.emails && turn.emails.includes(e));   // my188: in the pair whose turn it is
     let chip;
     if (isHeld) chip = mk('span', 'acc-chip acc-r', 'On hold');
     else if (due) chip = mk('span', 'acc-chip acc-b', 'Switch due');
@@ -112,8 +112,8 @@ function drawTiles() {
     else chip = mk('span', 'acc-chip acc-g', 'Room');
     t.append(chip, tbar('5 hours', f5, cap5, wide), tbar('7 days', f7, cap, wide));
     if (wide) {
-      let note = isMain_(e) ? 'Used last. Never past 90% of its 5 hours or 75% of its 7 days, because you use it in the Claude app too.' : 'Used before it resets. Can go up to 95%.';
-      if (turn && turn.email === e) note = turn.on ? `Its turn now, until ${when(turn.close)}.` : `Its turn opens ${when(turn.open)}.`;
+      let note = isMain_(e) ? 'Only used when there is no other choice. Never past 50% of its 5 hours or 7 days, so it stays free for you.' : 'Can go up to 95%. The last 5% only to finish a job.';   // my188
+      if (!isMain_(e) && turn && turn.emails) note = myTurn ? `Its pair's turn now, until ${when(turn.at)}.` : `Used when the pair in turn is full. Its pair's turn starts ${when(turn.at)}.`;
       if (isHeld) note = 'On hold: Alf Ai will not use it until you tap ON HOLD to take the hold off. A reply already running finishes first.';
       t.append(mk('div', 'acc-tnote acc-center', note));
       if (q && q.forecast && /I predict you will use up/.test(q.forecast)) t.append(mk('div', 'acc-tnote acc-center acc-atx', q.forecast));

@@ -36,6 +36,7 @@ import { getStepUp } from './stepup.js';   // my177
 import { getAdvisor, setAdvisor } from './advisor.js';   // my42
 import { listReminders, removeReminder, startReminders } from './batch1.js';   // my45
 import { getBrief, startBrief } from './batch2.js';   // my46
+import { startMainNight } from './my188.js';   // my188
 import { getWhatsNew, whatsNewSeen, jobCosts, turnCosts, ruleBroken, startMy74 } from './my74.js';   // my74
 import { startQuiet, quietState, clearHeld } from './batch5.js';   // my49
 import { listOvernight, addOvernight, removeOvernight, clearOvernightDone, startOvernight } from './batch4.js';   // my48
@@ -72,6 +73,7 @@ startHomeHealthCheck();
 startBgJobs();   // my162
 startReminders();   // my45
 startBrief();   // my46
+startMainNight();   // my188: the morning message about Main
 startMy74();   // my74
 startOvernight();   // my48
 startQuiet();   // my49

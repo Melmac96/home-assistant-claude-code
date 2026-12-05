@@ -20,9 +20,11 @@ import { appendFileSync, readFileSync, renameSync, statSync, writeFileSync } fro
 import path from 'path';
 import { DATA_DIR } from './config.js';
 import { log } from './log.js';
+import { getSleep } from './sleep-state.js';   // my188
 
 export const WARN_AT = 75;   // my122: the warning level (was a 95% hold)
-export const SWITCH_AT = WARN_AT, MAIN_CAP = WARN_AT;
+export const SWITCH_AT = WARN_AT;
+export const MAIN_CAP = 50;   // my188 (Michael 5 Dec 2026): Main never past 50% of its 7 days (was 75%)
 export const BALANCE_GAP = 25;   // cache-opt phase 2 (Michael 2026-11-20, was 10): a chat only moves for balance when another account is this many points less used (a move = cold cache)
 export const BIG_CHAT_TOKENS = 45000;   // cache-opt phase 2: above this a chat never hops accounts before a reply (re-reading it on a cold cache costs too much)
 export const HARD_STOP_AT = 95;
@@ -63,6 +65,13 @@ export function setRest(email, untilMs) {
   log('INFO', `my102: ${email} ${untilMs ? 'rested until ' + new Date(untilMs).toISOString() : 'rest cleared'}`);
   return m;
 }
+/** my188: asleep = Sleep as Android on (his rule: he only sleeps in bed with it on). Unknown = awake (then he is asked). */
+export const asleepNow = () => getSleep()?.state === 'on';
+/** my188: the words when the other 4 are out (and Main can't or mustn't be used). */
+export function outText(saved, onMain = false) {
+  const why = onMain ? 'Main has reached 50%, its most, and your other 4 Claude accounts have run out' : 'Your other 4 Claude accounts have run out';
+  return `${why}, so I stopped. ${backText(saved)} ${asleepNow() ? 'I\'ll wait for it.' : 'If you want me to use Main now, pick Main on the Accounts page and send your message again. Otherwise send it when that account is back.'}`;
+}
 export const mainEmail = () => lc(readJson('/data/haai-prefs.json')?.mainAccount || MAIN_DEFAULT);
 export const isMain = (email) => lc(email) === mainEmail();
 // ── my143 (Michael 2026-11-23): per-account limits and the 4th account's turn ─────────────────────────────
@@ -75,7 +84,8 @@ const FOURTH_DEFAULT = 'readerufus@gmail.com';
 export const fourthEmail = () => lc(readJson('/data/haai-prefs.json')?.fourthAccount || FOURTH_DEFAULT);
 const WEEK_MS = 7 * 86400000;
 /** my143: the highest 5-hour and 7-day % an account may reach. */
-export const MAIN_CAP5 = 90;   // my172 (Michael 29 Nov, Q2 C): Main may go to 90% of its 5 hours; its 7 days stay at 75% (MAIN_CAP)
+export const MAIN_CAP5 = 50;   // my188 (Michael 5 Dec 2026): Main never past 50% of its 5 hours either (was 90%, my172)
+export const LAST_BIT_AT = 100;   // my188: when all 4 others are at 95%, each may use its last 5% just to finish what is running
 export const capFor = (email, which = 'week') => (isMain(email) ? (which === 'five' ? MAIN_CAP5 : MAIN_CAP) : HARD_STOP_AT);
 /** my143: the next weekly reset (ms), rolled on by whole weeks when the saved one has passed; null when unknown. */
 function nextWeekReset(email, q) {
@@ -151,37 +161,114 @@ export function isFresh(email, q = readJson(QUOTA) || {}) {
 /** my122: the level an account is warned at (never a stop). */
 export const limitFor = () => WARN_AT;
 
+// ── my188 (Michael 5 Dec 2026, his words): "Try & spread the use onto the 2 accounts that run out of there 7 day limit the soonest
+// as we have 2 that reset on a tuesday & 2 on a sunday ... u can use the other 2 if the limit us reached on the 2 in use but go straight
+// back the the other 2 when they reset." Main: "dont use the main account at all unless u have no choice", never past 50% of 5 hours or
+// 7 days; it may still be the sign-in Alf Ai sits on while it waits. Every other account moves on at 95%; when all 4 are at 95% each may use
+// its last 5% just to finish. All out: awake = stop and tell him which account is back next and when (he decides; picking Main on the
+// Accounts page is his yes); asleep = finish a reply that is part-way on Main, then wait for a reset (run-query.js, accounts.js).
+const ukWeekday = (ms) => new Date(ms).toLocaleDateString('en-GB', { timeZone: 'Europe/London', weekday: 'short' });
+/** my188: the pairs (accounts whose weeks reset on the same UK weekday) and the emails of the pair whose turn it is now. */
+export function pairTurn(saved, q = readJson(QUOTA) || {}) {
+  const groups = {};
+  for (const a of saved || []) {
+    if (isMain(a.email)) continue;
+    const t = nextWeekReset(a.email, q);
+    if (!t) continue;
+    (groups[ukWeekday(t)] = groups[ukWeekday(t)] || []).push({ e: lc(a.email), t });
+  }
+  // A pair's time = when its later member resets; but once one of the two has already reset this week (more than 3.5 days apart)
+  // the pair is half way through resetting, so its time is the one still to come (as the old 4th-account turn did).
+  let best = null;
+  for (const [day, g] of Object.entries(groups)) {
+    const ts = g.map((x) => x.t), lo = Math.min(...ts), hi = Math.max(...ts);
+    const at = hi - lo > 3.5 * 86400000 ? lo : hi;
+    if (!best || at < best.at) best = { day, at, emails: new Set(g.map((x) => x.e)) };
+  }
+  return best;
+}
+/** my188: 0 = in the pair whose turn it is, 1 = the other pair (or reset unknown), 2 = Main. */
+export function rankOf(email, turn) {
+  if (isMain(email)) return 2;
+  return turn && turn.emails.has(lc(email)) ? 0 : 1;
+}
+
 /**
- * Which saved account to use, or null when every one is at 75% or more (then only a warning is shown, nothing moves).
- * `exclude` = emails busy in other chats. my122: only accounts under 75% (5 hours AND 7 days) are used. His Accounts-menu pick comes
- * first. Otherwise the chat stays where it is unless another account is clearly less used (BALANCE_GAP points of load), then it goes to the
- * least loaded one (7-day and 5-hour use together; ties: the 5 hours that reset soonest). That keeps the accounts level with each other.
+ * Which saved account to use, or null when none can be used. my188: Main is never chosen here unless `allowMain`
+ * (a reply part-way while he sleeps) or he picked it himself on the Accounts page; it never goes past 50%.
+ * The pair whose week resets soonest first (between those two a chat stays put; else the week that resets soonest),
+ * then the other pair. Each up to 95%; when none is under 95% each may use its last 5% (LAST_BIT_AT) just to finish.
+ * `exclude` = emails busy in other chats.
  */
-export function chooseAccount(saved, exclude = new Set(), current = null) {
+export function chooseAccount(saved, exclude = new Set(), current = null, opts = {}) {
   const st = cycleState(), q = readJson(QUOTA) || {}, est = nextReplyCost(st), mv = Math.max(est, moveCost(st));
   const need = (a) => (current && lc(a.email) === lc(current) ? est : mv);
   const rested = restedMap();
-  const e4 = fourthEmail(), win = fourthWindow(saved, q);
-  // my143: the 4th outside its turn, a held account and a busy one are never picked; each account stays under its own limit.
-  // my144 (Michael 2026-11-23, B): outside its turn the 4th is used only when every other account is full (Main at 75%).
-  const pickFrom = (fourthOff) => {
-  const rows = saved.filter((a) => !exclude.has(a.email) && !rested[lc(a.email)] && !(fourthOff && lc(a.email) === e4))
-    .map((a) => { const f = five(a.email, q), w = week(a.email, q);
-      return { a, f, w, cap: capFor(a.email), cap5: capFor(a.email, 'five'), rank: lc(a.email) === e4 ? 0 : isMain(a.email) ? 2 : 1, reset: nextWeekReset(a.email, q) || Infinity }; })
-    .filter((x) => (x.f.used ?? 0) < x.cap5 && (x.w.used ?? 0) < x.cap);
-  // prefer an account with room for the whole next reply; if none, any under its limit (Main never: it must stay under 75%)
-  const roomy = rows.filter((x) => (x.f.used ?? 0) + need(x.a) < x.cap5);
-  return roomy.length ? roomy : rows.filter((x) => x.rank !== 2);
+  const turn = pairTurn(saved, q);
+  const usable = saved.filter((a) => !exclude.has(a.email) && !rested[lc(a.email)]);
+  const mainOk = (a) => (five(a.email, q).used ?? 0) < MAIN_CAP5 && (week(a.email, q).used ?? 0) < MAIN_CAP;
+  // his own pick on the Accounts page comes first while it can be used (Main too: picking it is his yes)
+  if (st.manual?.email) {
+    const m = usable.find((a) => lc(a.email) === lc(st.manual.email));
+    if (m && (isMain(m.email) ? mainOk(m) : (five(m.email, q).used ?? 0) < LAST_BIT_AT && (week(m.email, q).used ?? 0) < LAST_BIT_AT)) return m;
+  }
+  const pickFrom = (cap) => {
+    const rows = usable.filter((a) => !isMain(a.email))
+      .map((a) => ({ a, f: five(a.email, q), w: week(a.email, q), rank: rankOf(a.email, turn), reset: nextWeekReset(a.email, q) || Infinity }))
+      .filter((x) => (x.f.used ?? 0) < cap && (x.w.used ?? 0) < cap);
+    const roomy = rows.filter((x) => (x.f.used ?? 0) + need(x.a) < cap);
+    return roomy.length ? roomy : rows;
   };
-  let open = pickFrom(!!(win && !win.on));
-  if (!open.length && win && !win.on) open = pickFrom(false);   // my144: the 4th only as the last resort outside its turn
-  if (!open.length) return null;
-  if (st.manual?.email) { const m = open.find((x) => lc(x.a.email) === lc(st.manual.email)); if (m) return m.a; }
-  // 4th (in its turn) first, Main last; between the others the week that resets soonest first
+  let open = pickFrom(HARD_STOP_AT);
+  if (!open.length) open = pickFrom(LAST_BIT_AT);   // all 4 at 95%: the last 5% of each, just to finish
+  if (!open.length) {
+    if (!opts.allowMain) return null;
+    const m = usable.find((a) => isMain(a.email) && mainOk(a));
+    return m || null;
+  }
   open.sort((x, y) => x.rank - y.rank || x.reset - y.reset || (x.f.resetsAt || Infinity) - (y.f.resetsAt || Infinity));
   const cur = current && open.find((x) => lc(x.a.email) === lc(current));
-  if (cur && cur.rank === 1 && open[0].rank === 1) return cur.a;   // between the 2nd and 3rd a chat stays put (a move = a long re-read)
+  if (cur && cur.rank === open[0].rank) return cur.a;   // within the same pair a chat stays put (a move = a long re-read)
   return open[0].a;
+}
+
+const SHORT_NAME = { 'thereades.uk@gmail.com': '2nd', 'rf.mike1969@gmail.com': '3rd', 'readerufus@gmail.com': '4th', 'rufusreade1969@gmail.com': '5th' };   // as on the Accounts page
+/** my188: when the first of the other 4 accounts can be used again: { email, at (ms) }, or null when unknown. */
+export function soonestBack(saved, q = readJson(QUOTA) || {}) {
+  const rested = restedMap(), now = Date.now();
+  let best = null;
+  for (const a of saved || []) {
+    if (isMain(a.email) || rested[lc(a.email)]) continue;
+    const f = q[lc(a.email)]?.five_hour, w = q[lc(a.email)]?.seven_day;
+    let at = now;
+    if (w && Number(w.used) >= LAST_BIT_AT && w.resetsAt) at = Math.max(at, w.resetsAt * 1000);
+    if (f && Number(f.used) >= LAST_BIT_AT && f.resetsAt) at = Math.max(at, f.resetsAt * 1000);
+    if (!best || at < best.at) best = { email: a.email, at };
+  }
+  return best;
+}
+/** my188: the plain words for "the other 4 are out": which account is back next and when (UK time). */
+export function backText(saved) {
+  const b = soonestBack(saved);
+  if (!b) return 'I could not tell when the next one is back.';
+  const n = SHORT_NAME[lc(b.email)];
+  return `The first one back is ${n ? `your ${n} account (${b.email})` : b.email}, ${b.at <= Date.now() + 60000 ? 'about now' : ukDay(b.at)} (UK time).`;
+}
+
+// ── my188: what Main was used for while he slept, told to him in the morning ─────────────────────────────
+/** A usage figure for Main arrived while he was asleep: remember the first and the latest figures of the night. */
+export function noteMainNight(fiveUsed, weekUsed) {
+  const st = cycleState(), n = st.mainNight || {};
+  const v = (x) => (x == null ? null : Math.round(Number(x)));
+  setState({ mainNight: { first5: n.first5 ?? v(fiveUsed), firstW: n.firstW ?? v(weekUsed), last5: v(fiveUsed) ?? n.last5 ?? null, lastW: v(weekUsed) ?? n.lastW ?? null, since: n.since || Date.now(), at: Date.now(), jobs: n.jobs || 0 } });
+}
+export function countMainJob() { const n = cycleState().mainNight; if (n) setState({ mainNight: { ...n, jobs: (n.jobs || 0) + 1 } }); }
+/** Take the night's Main use (and forget it). null when Main was not used. */
+export function takeMainNight() {
+  const n = cycleState().mainNight;
+  if (!n) return null;
+  setState({ mainNight: null });
+  return n;
 }
 
 /**
@@ -197,10 +284,10 @@ export function holdBigChat(email, tokens, saved = null) {
   const f = five(email, q), w = week(email, q);
   if (f.used == null && w.used == null) return false;
   if ((f.used ?? 0) >= capFor(email, 'five') || (w.used ?? 0) >= capFor(email)) return false;   // my143: own limit (my172 Main: 90% 5 hours, 75% 7 days)
-  if (saved) {   // my143: moving to the 4th in its turn, off the 4th after it, and off Main always win over staying put
-    const best = chooseAccount(saved, new Set(), email), e4 = fourthEmail();
-    if (best && lc(best.email) !== lc(email) && (lc(best.email) === e4 || lc(email) === e4 || isMain(email))) return false;
-    if (!best && (lc(email) === e4 || isMain(email))) return false;
+  if (saved) {
+    const best = chooseAccount(saved, new Set(), email), turn = pairTurn(saved);   // my188: back to the pair whose turn it is, and off Main, always win
+    if (best && lc(best.email) !== lc(email) && (rankOf(best.email, turn) < rankOf(email, turn) || isMain(email))) return false;
+    if (!best && isMain(email)) return false;
   }
   return true;
 }
@@ -237,7 +324,13 @@ export function checkRun(email, used, saved, busy = new Set(), rejected = false)
   const mainOver = isMain(email) && ((used ?? 0) >= capFor(email, 'five') || (week(email, q).used ?? 0) >= MAIN_CAP);   // my143; my172: Main never past 90% of 5 hours or 75% of 7 days
   if (!rejected && !mainOver) return null;
   const next = chooseAccount(saved, new Set([...busy, email])) || chooseAccount(saved.filter((a) => a.email !== email), new Set([email]));
-  return next ? { move: next } : null;
+  if (next) return { move: next };
+  // my188: the other 4 are out. Asleep: finish this reply on Main (under 50%). Awake: stop and tell him (he decides).
+  if (!isMain(email) && asleepNow()) {
+    const m = chooseAccount(saved.filter((a) => isMain(a.email)), new Set(busy), null, { allowMain: true });
+    if (m) return { move: m, finishOnMain: true };
+  }
+  return { stop: outText(saved, isMain(email)) };
 }
 
 /**
