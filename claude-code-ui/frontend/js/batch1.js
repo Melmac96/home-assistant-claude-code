@@ -61,7 +61,13 @@ const CHIPS = [
   ['Why?', 'Why? Please explain the reason in plain English.'],
   ['Show me', 'Please show me, with a picture or a simple example.'],
 ];
+// my191 (Michael 5 Dec 2026): Explain it + Another way are no longer under replies; they live in the 3-dot menu
+(window.haaiMore = window.haaiMore || []).push((add) => {
+  add('Explain it', [['Plainer', CHIPS[0][1]], CHIPS[1], CHIPS[2], CHIPS[3]].map(([l, t]) => [l, () => sendText(t)]));
+  add('Another way', [['\u{1F6E1} Safer', 'Please do this a different, safer way (back up first), and tell me what changes.'], ['\u26A1 Faster', 'Please do this a different, faster way, and tell me what changes.'], ['\u{1F4B7} Cheaper', 'Please do this a different, cheaper way (fewer steps, smaller chat), and tell me what changes.']].map(([l, t]) => [l, () => sendText(t)]));
+});
 export function replyChips(bubble, content) {
+  return;   // my191
   if (bubble.querySelector(':scope > .reply-chips')) return;
   if (content.querySelector('.answer-card')) return;   // a question is not something to simplify
   // my51 (tidy screen): two small lines, "Explain it:" pills, then "Another way:" blue buttons

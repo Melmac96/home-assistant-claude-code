@@ -10,6 +10,10 @@ import { inputForm, messagesEl } from './dom.js';
 import { sendText } from './quick.js';
 import { undoText, addedCount } from './batch4.js';   // my48, my89
 import { costKey, costText, saveJobText } from './my74.js';   // my74
+(window.haaiMore = window.haaiMore || []).push((add) => {   // my191: the last finished job's Undo / Save as button
+  const d = [...messagesEl.querySelectorAll('.h191-done')].pop();
+  if (d) add('Last finished job', [['\u21A9 Undo', () => sendText(undoText(d.dataset.undo))], ['\u{1F4BE} Save as button', () => sendText(saveJobText(d.dataset.what))]]);
+});
 import { timedCard, clashCard } from './my79.js';   // my79 H17 + H5
 import { filedLine } from './my93.js';   // my93 H3
 import { drawIcons, drawGroups, replyStarted, usedThisReply, wgoData } from './wgo.js';   // my138
@@ -52,6 +56,9 @@ export function buildCards(el) {
     const k = n.dataset.k; let c;
     if (k === 'DONE') {
       // my71 (his Look A, finished-box-looks.html): slim card, 2 short lines, one row of small buttons; backup name hidden, Undo still uses it
+      // my191 (Michael 5 Dec 2026): no Finished box any more; Undo and Save as button are in the 3-dot menu
+      c = mk('span', 'h191-done'); c.dataset.what = f[0] || ''; c.dataset.undo = f[2] || '';
+    } else if (k === 'DONE_OLD') {
       c = card('good slim');
       const t1 = mk('div', 'h2-slim-t'); t1.append(mk('span', 'green', '✔ Finished, not confirmed yet'));
       if (f[1]) t1.append(document.createTextNode(' · ' + (/^\d+$/.test(f[1]) ? `${f[1]} file${f[1] === '1' ? '' : 's'}` : f[1])));

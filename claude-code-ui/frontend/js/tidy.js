@@ -327,6 +327,18 @@ moreBtn.onclick = () => {
     r.onclick = () => { closeAll(); setTimeout(() => b.click(), 0); };   // my59: click after this tap finishes, or the page-wide click closes Quick replies at once
     more.append(r);
   }
+  // my191: groups other files add (Explain it, Another way, Last finished job)
+  const add = (title, items) => {
+    more.append(mk('h4', 'h191-h', title));
+    for (const [label, fn] of items) {
+      const r = mk('button', 'tidy-row'); r.type = 'button';
+      const m = label.match(/^(\S+)\s+(.+)$/u), sym = m && !/\w/.test(m[1]) ? m[1] : '';   // a leading symbol goes in the icon place, so every word lines up
+      r.append(mk('span', 'h191-ic', sym), mk('span', 'tidy-r1', sym ? m[2] : label));
+      r.onclick = () => { closeAll(); setTimeout(fn, 0); };
+      more.append(r);
+    }
+  };
+  for (const f of window.haaiMore || []) f(add);
   open(more);
 };
 function drawTk() {

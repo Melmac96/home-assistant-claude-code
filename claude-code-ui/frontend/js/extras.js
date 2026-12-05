@@ -55,6 +55,11 @@ function drawCtx() {
 }
 window.addEventListener('haai-ctx', drawCtx);
 
+// my191 (Michael 5 Dec 2026): one small Broke a rule button, End size, bottom left on top of the typing box
+const ruleRow = mk('div', 'h191-rulerow');
+ruleRow.append(ruleButton(() => { const b = [...messagesEl.querySelectorAll('.bubble-assistant')].filter((x) => x._getRaw && x.offsetParent).pop(); return b ? b._getRaw() : ''; }));
+inputForm.querySelector('.composer').before(ruleRow);
+
 // ── 2. (my78: the pinned question line was removed at Michael's request; the tab and answer buttons show it) ──
 
 // ── 3. Starred replies ───────────────────────────────────────────────────────
@@ -72,7 +77,8 @@ export function decorateStar(content) {
     const getRaw = () => stripMarks(content._rawMd || '');
     const top = speakerButton(getRaw); top.classList.add('read-top');
     const bottom = speakerButton(getRaw);
-    foot.append(ruleButton(getRaw), bottom);   // my74 H4: Broke a rule, left of the speaker and star
+    bubble._getRaw = getRaw;   // my191: the one Broke a rule button above the typing box reports the newest reply
+    foot.append(bottom);
     bubble.append(foot);
     replyChips(bubble, content);   // my45
     bubble.prepend(top);
