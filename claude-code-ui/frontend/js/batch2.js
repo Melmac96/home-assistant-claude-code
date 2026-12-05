@@ -247,7 +247,7 @@ function turnCosts() {
 window.addEventListener('haai-turncost', () => { costsCache = undefined; if (!S.isRunning) drawFinished(); });
 function drawFinished() {
   const add = addedCount();
-  bar.classList.remove('hidden'); bar.classList.add('h6-done');
+  bar.classList.remove('hidden', 'h190'); bar.classList.add('h6-done');
   bStep.textContent = 'Finished';
   r1.classList.add('h178-off');   // my179 (Michael 29 Nov): the words above Alf already say it, so no 'Finished' beside him
   bNow.textContent = ''; drawTrack(0, 0);
@@ -282,14 +282,17 @@ function jobText() {   // my131
 function drawBar(show, hasStep, n, t, now, est, took) {
   const add = addedCount();
   if (!show && !add) { drawFinished(); return; }
-  bar.classList.remove('hidden', 'h6-done');
+  bar.classList.remove('hidden', 'h6-done'); bar.classList.add('h190');   // my190: Look B while working
   bStep.textContent = hasStep ? `Step ${n} of ${t}` : 'Working';
   r1.classList.toggle('h178-off', !hasStep);   // my179: the step line only when there is a real step ('Working' is above Alf)
   bNow.textContent = hasStep ? (stepData[2] || '') : '';   // my111 Look A: line 1 = the step
   drawTrack(hasStep ? n : 0, hasStep ? t : 0);   // my138
   const act = plainAction(S.lastTool), c = turnTools();
   r2.classList.remove('hidden');
-  r2i.textContent = '⏳'; r2t.textContent = act ? `Now: ${act}` : (now ? `Now: ${now}` : 'Thinking…');
+  // my190 (Michael 5 Dec 2026, his Look B, alf-bar-looks/full2-1796454839): what I am doing in full, no 'Now:'; while a helper
+  // works it says I am waiting for it (the helper line below says what the helper does)
+  const lt = S.lastTool, waitH = lt && lt.at >= runStart && (lt.name === 'Agent' || lt.name === 'Task');
+  r2i.textContent = '⏳'; r2t.textContent = waitH ? (S.sonnetHelper && S.sonnetHelper.at >= runStart ? 'Waiting for the helper to finish' : `Waiting for the helper: ${(lt.input || {}).description || 'working'}`) : act || now || 'Thinking…';
   r2o.textContent = `${plural(c.all, 'tool', 'tools')} · ${mmss(took)}`;
   drawModelLine(true);   // my177
   const jt = jobText(), nt = hasStep && stepData[3] ? `Next: ${stepData[3]}` : '';   // my178: job line on top, next step on its own line

@@ -364,3 +364,13 @@ body.win-empty #messages,body.win-empty #input-form,body.win-empty .h6-bar,body.
    exactly 2 lines tall and Alf starts 3px under it, so nothing moves when the words change. Measured at phone size: 2 lines fit with room. */
 .alf-wd{font-family:'MS Inter',sans-serif;font-weight:500;line-height:1.12;top:3px;height:2.4em;overflow:visible}
 .h6-bar.has-alf .alf img[src*="/sq/"]{top:calc(1.632em + 6px);height:calc(100% - 1.632em - 6px)}
+
+/* my190 (Michael 5 Dec 2026, his Look B, alf-bar-looks/full2-1796454839): while I work the box shows what I am doing and the helper or
+   background lines IN FULL (they wrap, never cut with dots). The box is a fixed 2 lines taller than before (room for 8 lines at his
+   text size), so it never jumps. The job, step, time left, next and tools are in the box he taps open. Alf stays the same size, centred. */
+.h6-bar.has-alf.h190{height:calc((3.846em + 10px) * 2 + 2px + 2.564em);min-height:0;justify-content:space-evenly;white-space:normal}
+.h6-bar.has-alf.h190 .h6-r3.h178-job,.h6-bar.has-alf.h190 .h6-r1,.h6-bar.has-alf.h190 .h7-l2,.h6-bar.has-alf.h190 .h178-nx,.h6-bar.has-alf.h190 .h6-r2 .h6-o{display:none}
+.h6-bar.has-alf.h190 .h6-r2,.h6-bar.has-alf.h190 .h6-r3,.h6-bar.has-alf.h190 .h162-bg .h6-r2{align-items:flex-start;white-space:normal;overflow:visible;line-height:1.282}
+.h6-bar.has-alf.h190 .h6-t{white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
+.h6-bar.has-alf.h190>.h6-r2:not(.h162-l){font-size:1em;color:#8aa4b5;font-weight:600}
+.h6-bar.has-alf.h190 .h177-m,.h6-bar.has-alf.h190 .h162-bg{font-size:.96em;color:#989da1}
