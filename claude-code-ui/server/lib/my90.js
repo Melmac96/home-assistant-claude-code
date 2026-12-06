@@ -182,8 +182,11 @@ export function pairTurn(saved, q = readJson(QUOTA) || {}) {
   let best = null;
   for (const [day, g] of Object.entries(groups)) {
     const ts = g.map((x) => x.t), lo = Math.min(...ts), hi = Math.max(...ts);
-    const at = hi - lo > 3.5 * 86400000 ? lo : hi;
-    if (!best || at < best.at) best = { day, at, emails: new Set(g.map((x) => x.e)) };
+    const split = hi - lo > 3.5 * 86400000, at = split ? lo : hi;
+    // my195 (Michael 6 Dec 2026, Q3 A, 'why did u switch to rf.mike when u should use the 2 that reset on tuesday'): in a split pair only the
+    // member(s) that reset soon count as 'next'; the other one (a week away) waits behind the other pair like any account resetting later.
+    const next = split ? g.filter((x) => x.t - lo <= 3.5 * 86400000) : g;
+    if (!best || at < best.at) best = { day, at, emails: new Set(next.map((x) => x.e)) };
   }
   return best;
 }
