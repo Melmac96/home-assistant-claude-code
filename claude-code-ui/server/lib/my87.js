@@ -34,6 +34,7 @@ import { DEFAULT_PERMISSION_MODE } from './config.js';
 import { sessionTitle, saveActive, listSessions, parseSession, sessionFile } from './sessions.js';   // my113 sessionFile
 import { modeState } from './accounts.js';   // my91
 import { writeNotes, openQuestionsText } from './handover.js';   // my94
+import { recordMove, recordStarted } from './my198.js';   // my198: the Other chat button knows the pair
 
 export const NEXT_FILE = '/data/haai-nextchat.json';
 const read = () => { const j = cachedJson(NEXT_FILE, null); return j && typeof j === 'object' ? j : null; };
@@ -94,6 +95,7 @@ async function moveOn(slot, nextStep, why, ans = null) {
     const waitingQs = openQuestionsText(id, items);   // my94: questions left waiting come back in the new chat
     const answered = id && !ans ? lastAnswered(id, items) : '';   // my110: his last answer carries over (my113: given straight in)
     const { file } = id ? await writeNotes(id, title, 'sonnet', 60000) : { file: '(no notes: the old chat was empty)' };
+    try { recordMove(slot.id, id); } catch (e) { log('WARN', `my198: could not keep the moved pair: ${e?.message || e}`); }
     runtime.activeSessionId = null; saveActive();
     broadcast({ type: 'cleared', chat: slot.id });
     broadcast({ type: 'sessions', sessions: listSessions(), activeId: null });
@@ -106,6 +108,7 @@ async function moveOn(slot, nextStep, why, ans = null) {
     slot.moving = false;   // the new chat's first message must start a run, not be kept
     // my115: wait for the run and check it really started; a move that never started is reported, never logged as done.
     started = await runner({ readyState: 3 }, { text: text + extraText(slot), permissionMode: DEFAULT_PERMISSION_MODE, synthetic: true });
+    if (started !== false) { try { recordStarted(slot.id, runtime.activeSessionId); } catch { /* my198: filled later from the window */ } }
   });
   } finally {
     slot.moving = false;

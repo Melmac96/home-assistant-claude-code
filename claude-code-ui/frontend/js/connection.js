@@ -573,6 +573,10 @@ function handleOne(msg) {
       onMy97Message(msg);
       break;
 
+    case 'moved': case 'peek':   // my198: Other chat button
+      window.dispatchEvent(new CustomEvent('haai-my198', { detail: msg }));
+      break;
+
     case 'home_health':   // my34
       onHomeHealth(msg);
       break;

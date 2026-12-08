@@ -33,6 +33,7 @@ import * as keep from './keep.js';   // my35
 import * as extras from './extras.js';   // my40
 import { getPrefs, setPrefs } from './prefs.js';   // my41
 import { getStepUp } from './stepup.js';   // my177
+import { pairs as movedPairs, peek as peekChat } from './my198.js';   // my198
 import { getAdvisor, setAdvisor } from './advisor.js';   // my42
 import { listReminders, removeReminder, startReminders } from './batch1.js';   // my45
 import { getBrief, startBrief } from './batch2.js';   // my46
@@ -639,6 +640,10 @@ const handlers = {
     notifier.setSettings(msg);
     broadcast({ type: 'notify_state', ...notifier.notifySettings });
   },
+
+  // my198: the Other chat button: which chats Claude moved, and a look-only copy of the other chat
+  moved_get(ws) { try { send(ws, { type: 'moved', pairs: movedPairs() }); } catch (e) { log('WARN', `my198: ${e?.message || e}`); } },
+  session_peek(ws, msg) { if (typeof msg.id === 'string' && /^[\w-]{8,80}$/.test(msg.id)) send(ws, peekChat(msg.id)); },
 
   // my88: the page's heartbeat (every 30 s while on screen). The answer proves the link still works both ways.
   ping(ws, msg) { send(ws, { type: 'pong', t: msg.t || 0 }); },
