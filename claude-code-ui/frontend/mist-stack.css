@@ -132,3 +132,8 @@ mark.find-hit.find-current{background:var(--accent);color:var(--bg)}
 .tidy-jl{border:1px solid var(--border);border-radius:11px;background:var(--surface);color:var(--text-muted)}
 input[type=checkbox],input[type=radio],input[type=range]{accent-color:var(--ms-pri)}
 .sessions-panel .day-bar{padding:10px 10px 12px;gap:8px}
+
+/* my197 (Michael 8 Dec 2026, his Q1 C + Q2 B): the TV colours as a thin line at the start of every message, on every screen,
+   so each of his messages and each reply is easy to find: his own = the blue line (#596a75), mine = the purple line (#a98fb0). 1px, nothing else changes. Tripled class so it also beats the TV rule in js/tv.js. */
+.bubble-user.bubble-user.bubble-user{border-top-color:#596a75!important}
+.bubble-assistant.bubble-assistant.bubble-assistant{border-top-color:#a98fb0!important}
