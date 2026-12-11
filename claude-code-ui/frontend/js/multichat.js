@@ -56,9 +56,9 @@ const PER_CHAT = new Set(['history', 'background_tasks', 'task_notice', 'agent_r
   'permission_request', 'permission_resolved', 'result', 'run_idle', 'context_usage', 'compacted', 'user_dialog', 'user_dialog_cancelled',
   'error', 'aborted', 'session', 'model']);
 
-export const merged = () => S.chatList.length > 1;
+export const merged = () => S.chatList.filter((c) => !c.app).length > 1;   // my200: the Claude app chat is never shown mixed in
 const byId = (id) => S.chatList.find((c) => c.id === id);
-const label = (c) => (c ? `Chat ${c.n}${c.colourName ? ` (${c.colourName})` : ''}` : 'this chat');
+const label = (c) => (c ? (c.app ? 'the Claude app chat' : `Chat ${c.n}${c.colourName ? ` (${c.colourName})` : ''}`) : 'this chat');   // my200
 
 /** True when this message is about another chat and must not touch the screen (only while there is ONE chat listed). */
 export function isOtherChat(msg) {
@@ -219,6 +219,16 @@ function applyOnly() {
 // my167: an answer card's Send asks for its own chat first (answers.js), so his answer reaches the chat that asked
 window.addEventListener('haai-target', (e) => setTarget(e.detail));
 
+/** my200: show ONE other chat on its own (his chat or the Claude app chat): its messages replace the screen. */
+export function viewChat(id) {
+  if (!id || id === S.chat || !byId(id) || merged()) return;
+  swapTo(id);
+  S.chat = id; S.only = null;
+  send({ type: 'chat_view', id });
+  updateSendBtn(); refreshBgTasksStrip();
+  renderBars();
+}
+
 /** Choose which chat the next message goes to (the screen is not reloaded). */
 export function setTarget(id) {   // my115: every message also names its chat, so an offline switch can no longer misroute it
   if (!id || id === S.chat || !byId(id)) return;
@@ -262,7 +272,7 @@ function confirmEnd(c, yes) {
 }
 function endNow(c, x) {
   {
-    if (c.status !== 'working' && S.chatList.length > 1) {
+    if (c.status !== 'working' && merged()) {   // my200: one chat on screen: the server moves the screen itself
       if (c.id === S.chat) { const other = S.chatList.find((o) => o.id !== c.id); if (other) setTarget(other.id); }
       if (S.only === c.id) S.only = null;
     }
@@ -287,7 +297,7 @@ const service = (c) => (c.free ? (c.service || 'Free') : `Claude${(c.pin || c.ac
 function renderBars() {
   const on = merged();
   tabs.classList.toggle('hidden', !on); row.classList.toggle('hidden', !on);
-  topEnd.classList.toggle('hidden', on || S.chatList.length !== 1);   // my133: one chat = End this chat top left
+  topEnd.classList.toggle('hidden', on || !byId(S.chat));   // my133: one chat = End this chat top left; my200 also beside the Claude app chat
   document.body.classList.toggle('mc-many', on);
   applyOnly();
   const target = byId(S.chat);
@@ -350,7 +360,7 @@ function renderBars() {
     row.append(a);
   }
   topEnd.textContent = '';
-  if (!on && S.chatList.length === 1) topEnd.append(endButton(S.chatList[0], 'mc-end mc-endone', 'End this chat'));   // my133: one chat open, top left
+  if (!on && byId(S.chat)) topEnd.append(endButton(byId(S.chat), 'mc-end mc-endone', 'End this chat'));   // my133: one chat open, top left; my200 the chat on screen
   // my78: the pinned "needs your answer" line was removed at Michael's request (the tab shows Needs you)
 }
 
@@ -416,7 +426,7 @@ document.addEventListener('click', (e) => { if (!menu.contains(e.target) && !new
 function lockWin() {
   const m = mine();
   if (m) {
-    if (S.chat !== m.id) { swapTo(m.id); S.chat = m.id; send({ type: 'chat_target', id: m.id }); }
+    if (S.chat !== m.id && !byId(S.chat)?.app) { swapTo(m.id); S.chat = m.id; send({ type: 'chat_target', id: m.id }); }   // my200: looking at the Claude app chat is allowed
     S.only = merged() ? m.id : null;
     document.body.classList.remove('win-empty');
     if (pickOpen === 'open') hidePick();
@@ -486,8 +496,8 @@ export function onChatsMessage(msg) {
       S.chatList = msg.list || []; S.chatsMax = msg.max || 3; S.multiOff = !!msg.multiOff; S.chatsWorking = msg.working || 0;
       if (msg.accts) S.winAccts = msg.accts;   // my161
       if (msg.viewing) S.chat = msg.viewing;
-      else if (!S.chat && S.chatList.length) S.chat = S.chatList[0].id;
-      if (S.chat && !byId(S.chat) && S.chatList.length) { swapTo(S.chatList[0].id); S.chat = S.chatList[0].id; send({ type: 'chat_target', id: S.chat }); }
+      else if (!S.chat && S.chatList.length) S.chat = (S.chatList.find((c) => !c.app) || S.chatList[0]).id;   // my200: his own chat first
+      if (S.chat && !byId(S.chat) && S.chatList.length) { const n = (S.chatList.find((c) => !c.app) || S.chatList[0]).id; swapTo(n); S.chat = n; send({ type: merged() ? 'chat_target' : 'chat_view', id: n }); }   // my200: a single chat needs its messages
       if (!S.renderChat && S.chat) S.renderChat = S.chat;
       if (S.only && !byId(S.only)) S.only = null;
       // a chat that folded away: take its items off the screen
@@ -506,7 +516,9 @@ export function onChatsMessage(msg) {
       return true;
     }
     case 'chat_opened':
-      swapTo(msg.id); S.chat = msg.id; S.only = null; loaded.add(msg.id); justOpened.add(msg.id); return true;
+      swapTo(msg.id); S.chat = msg.id; S.only = null; loaded.add(msg.id); justOpened.add(msg.id);
+      if (!merged() && byId(msg.id) && !byId(msg.id).app && S.chatList.some((c) => c.app)) send({ type: 'chat_view', id: msg.id });   // my200: back on his chat after the Claude app chat ended
+      return true;
     case 'chat_limit': toast(msg.text); return true;
     case 'chat_overlap': toast(`Two chats are changing the same thing (${String(msg.what).split('/').pop()}): ${label(byId(msg.chat))} and ${label(byId(msg.with))}. Check they do not undo each other.`); return true;
     case 'new_chat_ask': askNewChat().then((mode) => { if (mode) send({ type: 'new_session', save: true, mode }); }); return true;

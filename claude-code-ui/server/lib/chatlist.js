@@ -2,7 +2,7 @@
  * my58: the list of chats the "Chats" button shows (number, short name, status).
  * Working = blue, Needs you = red, Finished = green (the user's pick, Look D).
  */
-import { chats, hooks, MAX_RUNNING, MULTI_OFF, runningChats, FOLD_MS } from './chats.js';
+import { chats, hooks, MAX_RUNNING, MULTI_OFF, runningChats, FOLD_MS, APP_KEEP_MS } from './chats.js';   // my200 APP_KEEP_MS
 import { connections } from './broadcast.js';
 import { pendingDialogs } from './dialogs.js';
 import { pendingPermissions } from './permissions.js';
@@ -28,7 +28,7 @@ export function chatList() {
     out.push({ id: s.id, n: s.n, name: s.label || name || 'New chat', status, account: s.free ? 'Free' : (s.account || ''),
       colour: s.colour ? s.colour.key : '', colourName: s.colour ? s.colour.name : '', hex: s.colour ? s.colour.hex : '',
       free: !!s.free, ending: !!s.endWhenDone, cost: Math.round(s.cost || 0), service: s.free ? (s.service || freeServiceNow() || 'Free') : '',   // my78
-      win: s.win || 0, pin: s.pin || '', pinNote: s.pinNote || '' });   // my161
+      win: s.win || 0, pin: s.pin || '', pinNote: s.pinNote || '', app: !!s.app });   // my161; my200 app = the Claude app chat
   }
   // my161 (Q3 A): two windows on one account = 'shared' on both tabs
   const n = {};
@@ -59,7 +59,8 @@ setInterval(() => {
   let folded = false;
   for (const s of [...chats.values()]) {
     if (chats.size <= 1) break;
-    if (s.query || needsYou(s.id) || s.asks || !s.finishedAt || Date.now() - s.finishedAt < FOLD_MS) continue;
+    if (s.query || needsYou(s.id) || s.asks || !s.finishedAt || Date.now() - s.finishedAt < (s.app ? APP_KEEP_MS : FOLD_MS)) continue;
+    if (!s.app && ![...chats.values()].some((o) => o !== s && !o.app)) continue;   // my200: never fold his only chat away
     if ([...connections].some((ws) => ws.chat === s.id)) continue;
     chats.delete(s.id); folded = true;
   }

@@ -13,7 +13,7 @@ import { SUPERVISOR_URL, DEFAULT_PERMISSION_MODE } from './config.js';
 import { log } from './log.js';
 import { broadcast } from './broadcast.js';
 import { getWaiting } from './handover.js';
-import { chats, view, inChat, makeSlot, MAX_RUNNING, MULTI_OFF } from './chats.js';   // my171 MULTI_OFF
+import { chats, view, inChat, makeSlot, MAX_RUNNING, MULTI_OFF, appSlot, APP_COLOUR, APP_WIN } from './chats.js';   // my171 MULTI_OFF; my200 the Claude app chat
 import { chatList, broadcastChats } from './chatlist.js';   // my129
 
 const readJson = (f, d) => { try { return JSON.parse(readFileSync(f, 'utf8')) ?? d; } catch { return d; } };
@@ -37,7 +37,7 @@ export function cancelTimed(id) {
   timedChanged();
 }
 function pickSlot() {   // the chat he last looked at, else any other not working; never the grey free chat (privacy)
-  const ok = (s) => s && !s.free && !s.query && !s.asks && !s.moving;   // my115: never a chat waiting on his answer or moving
+  const ok = (s) => s && !s.app && !s.free && !s.query && !s.asks && !s.moving;   // my115: never a chat waiting on his answer or moving; my200 never the Claude app chat
   const last = chats.get(view.last);
   if (ok(last)) return last;
   return [...chats.values()].find(ok) || null;
@@ -50,10 +50,20 @@ function timedTick() {
     let dirty = false;
     const keep = l.filter((j) => j.status === 'wait' || now - (j.ranAt || j.at) < 3 * 86400000);   // done/cancelled lines go after 3 days
     if (keep.length !== l.length) dirty = true;
-    const due = keep.find((j) => j.status === 'wait' && j.at <= now);
+    // my200: a Claude app message whose chat is still busy waits its turn without holding up his own timed jobs
+    const appBusy = (() => { const a = appSlot(); return !!(a && (a.query || a.moving)); })();
+    const due = keep.find((j) => j.status === 'wait' && j.at <= now && !(j.own && MULTI_OFF && appBusy && !starting.has(j.id)));
     if (due && runner) {
       let slot = null;
-      if (due.own && !MULTI_OFF) {   // my171: with separate chats off, a Claude app message comes into his one chat (below). my129 (Michael 16 Nov): a message from the Claude app gets its OWN chat in the Sessions list, never his chat
+      if (due.own && MULTI_OFF) {   // my200 (Michael 11 Dec, Q1 B + Q2 A): its own separate Claude app chat, straight away; the screen stays where he is
+        slot = appSlot();
+        if (!slot) {
+          slot = makeSlot(APP_WIN); slot.app = true; slot.opened = true;
+          slot.label = 'Claude app'; slot.colour = APP_COLOUR;
+          log('INFO', `my200: Claude app chat ${slot.id} opened for timed job ${due.id}`);
+          broadcastChats();
+        }
+      } else if (due.own && !MULTI_OFF) {   // my171: with separate chats off, a Claude app message comes into his one chat (below). my129 (Michael 16 Nov): a message from the Claude app gets its OWN chat in the Sessions list, never his chat
         slot = due.slotId ? chats.get(due.slotId) : null;
         if (!slot) {
           if (chatList().length < MAX_RUNNING) {
@@ -78,8 +88,8 @@ function timedTick() {
         log('INFO', `my79: starting timed job ${due.id} in ${slot.id}`);
         const when = ukFmt.format(new Date(due.at));
         // my171 (Michael 29 Nov): a Claude app message is dealt with quietly in his one chat; a question for him is asked there
-        const head = due.own && MULTI_OFF
-          ? `[A message from your Claude app, ${when} UK time. Deal with it quietly by yourself, then report in one or two short plain lines. Only if you truly need Michael's answer, ask it here in this chat in his question layout. If Sleep as Android shows he is asleep, send no message that makes a sound.]`
+        const head = due.own && MULTI_OFF   // my200: it runs in the separate Claude app chat, never his own chat
+          ? `[A message from your Claude app, ${when} UK time. This is the separate Claude app chat in Alf Ai, apart from Michael's own chat: deal with it straight away, here only, and never move it to a new chat or touch his own chat's job. Report in a few short plain lines. If you need Michael's answer, ask it here in this chat in his question layout. If Sleep as Android shows he is asleep, send no message that makes a sound.]`
           : `[Job Michael set earlier for ${when} UK time. Do it now, then report in a few plain lines. If Sleep as Android shows he is asleep, send no message that makes a sound.]`;
         Promise.resolve(inChat(slot, () => runner({ readyState: 3 }, { text: `${head}\n\n${due.text}`, permissionMode: DEFAULT_PERMISSION_MODE, synthetic: true })))
           .then((started) => {

@@ -48,10 +48,10 @@ const RUNNING_MAX_MS = 15 * 60 * 1000;   // my115: a move still 'running' after 
 const ASK_WAIT_MAX_MS = 24 * 3600 * 1000;   // my115: a request whose chat waits on his answer still expires after a day
 
 function pickSlot() {   // the chat that is working now (the one whose Claude ran the command); else the chat last looked at
-  const run = runningChats().filter((s) => !s.free);
+  const run = runningChats().filter((s) => !s.free && !s.app);   // my200: never the Claude app chat
   const last = chats.get(view.last);
   if (last && run.includes(last)) return last;
-  return run[0] || (last && !last.free ? last : null);
+  return run[0] || (last && !last.free && !last.app ? last : null);
 }
 
 /** The text Michael last saw from Claude in this chat: the reply after his last message. */

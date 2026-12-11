@@ -223,9 +223,9 @@ function endChatNow(slot) {
   slot.endWhenDone = false;
   const sid = inChat(slot, () => runtime.activeSessionId) || slot.sessionId;
   if (sid) handover.saveInBackground(sid);
-  if (chats.size > 1) {
+  if (chats.size > 1 && (slot.app || [...chats.values()].some((c) => c !== slot && !c.app))) {   // my200: ending his only chat gives a fresh one, never the Claude app chat
     chats.delete(slot.id);
-    const next = [...chats.values()][0];
+    const next = [...chats.values()].find((c) => !c.app) || [...chats.values()][0];
     for (const c of connections) if (c.chat === slot.id) { c.chat = next.id; send(c, { type: 'chat_opened', id: next.id }); }
     if (view.last === slot.id) view.last = next.id;
     log('INFO', `my132: chat ${slot.id} ended (notes saved, closed)`);
@@ -441,7 +441,7 @@ const handlers = {
   chat_target(ws, msg) {
     const slot = chats.get(String(msg.id || ''));
     if (!slot) return;
-    ws.chat = slot.id; view.last = slot.id;
+    ws.chat = slot.id; if (!slot.app) view.last = slot.id;   // my200: the Claude app chat is never 'last looked at'
     if (slot.finishedUnseen) { slot.finishedUnseen = false; broadcastChats(); }
   },
 
@@ -449,9 +449,10 @@ const handlers = {
   close_chat(ws, msg) {
     const slot = chats.get(String(msg.id || ''));
     if (!slot || chats.size <= 1) return;
+    if (!slot.app && ![...chats.values()].some((c) => c !== slot && !c.app)) return;   // my200: never close his only chat
     if (slot.query) { send(ws, { type: 'chat_limit', text: 'That chat is still working. Wait until it has finished, or stop it first.' }); return; }
     chats.delete(slot.id);
-    const next = [...chats.values()][0];
+    const next = [...chats.values()].find((c) => !c.app) || [...chats.values()][0];
     for (const c of connections) if (c.chat === slot.id) c.chat = next.id;
     if (view.last === slot.id) view.last = next.id;
     log('INFO', `my78: chat ${slot.id} closed from its tab`);
@@ -502,7 +503,7 @@ const handlers = {
   chat_view(ws, msg) {
     const slot = chats.get(String(msg.id || ''));
     if (!slot) return;
-    ws.chat = slot.id; view.last = slot.id; slot.finishedUnseen = false;
+    ws.chat = slot.id; if (!slot.app) view.last = slot.id; slot.finishedUnseen = false;   // my200
     inChat(slot, () => {
       send(ws, { type: 'history', chat: slot.id, ...withPos(slot.sessionId), ...(() => { const items = parseSession(slot.sessionId); return { items, ...sums(items) }; })(), running: !!slot.query, background: slot.bgTasks.size > 0 });
       send(ws, { type: 'session', chat: slot.id, id: slot.sessionId });

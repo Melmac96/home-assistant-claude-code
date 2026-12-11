@@ -30,6 +30,13 @@ export function freeWin() {
   const used = new Set([...chats.values()].map((c) => c.win));
   return [1, 2, 3].find((w) => !used.has(w)) || 0;
 }   // grey colour, called "Free" on screen
+// my200 (Michael 2026-12-11, Q1 B + Q2 A): a message from his Claude app runs at once in ONE separate chat of its own,
+// "Claude app" in Claude orange. It is never shown mixed with his chat (the screen shows one chat at a time) and it never
+// becomes "the chat he last looked at", so his timed jobs, moves and new screens always stay on his own chat.
+export const APP_COLOUR = { key: 'claude', name: 'Claude app', hex: '#d97757' };
+export const APP_WIN = 9;                      // not one of the Alf Ai 1/2/3 windows
+export const APP_KEEP_MS = 24 * 3600 * 1000;   // the Claude app chat leaves the list 1 day after its last reply
+export const appSlot = () => [...chats.values()].find((c) => c.app) || null;
 export const CLASH_MS = 10 * 60 * 1000;   // my77: "changed in the last few minutes" = 10 minutes
 export const FOLD_MS = 30 * 60 * 1000;    // my77: a finished chat folds into Previous chats after 30 minutes
 

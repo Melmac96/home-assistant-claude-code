@@ -26,9 +26,10 @@ if (cmd === 'list') {
   if (j.status !== 'wait') { console.log(`OK nothing to cancel (it is ${j.status})`); process.exit(0); }
   j.status = 'cancelled'; save(l); console.log('OK cancelled');
 } else {
-  const at = ukToEpoch(cmd), text = String(a || '').trim().slice(0, 4000);
+  const now = cmd === 'now' && flag === 'own';   // my200: a Claude app message starts straight away (no 2-minute wait)
+  const at = now ? Date.now() : ukToEpoch(cmd), text = String(a || '').trim().slice(0, 4000);
   if (at == null || !text) { console.error('FAILED: use  node timedjob-cli.js "YYYY-MM-DD HH:MM" "the job"  (UK time)'); process.exit(1); }
-  if (at <= Date.now() + 30000) { console.error('FAILED: that time has already passed'); process.exit(1); }
+  if (!now && at <= Date.now() + 30000) { console.error('FAILED: that time has already passed'); process.exit(1); }
   if (at > Date.now() + 60 * 86400000) { console.error('FAILED: more than 60 days ahead; use a reminder instead'); process.exit(1); }
   const l = read();
   if (l.filter((j) => j.status === 'wait').length >= 20) { console.error('FAILED: 20 jobs are already waiting; cancel one first'); process.exit(1); }
