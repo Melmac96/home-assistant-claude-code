@@ -10,7 +10,7 @@ import { chats } from './chats.js';
 import { parseSession, sessionTitle, listSessions } from './sessions.js';
 
 const FILE = '/data/haai-moved.json';
-const KEEP_MS = 3 * 24 * 3600 * 1000;   // a pair is offered for 3 days
+const KEEP_MS = 24 * 3600 * 1000;   // a pair is offered for 1 day (Michael 11 Dec 2026, his Q3 B; was 3 days)
 const read = () => { const j = cachedJson(FILE, null); return Array.isArray(j) ? j : []; };
 
 /** Called by my87 when a chat moves: from = the old chat's id, chat = the window (slot) it moved in. */
