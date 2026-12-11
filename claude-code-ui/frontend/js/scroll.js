@@ -40,6 +40,7 @@ messagesEl.addEventListener('scroll', () => {
   const st = messagesEl.scrollTop;
   const dist = messagesEl.scrollHeight - st - messagesEl.clientHeight;
   S.stickToBottom = dist <= SCROLL_STICK_PX;
+  if (S.stickToBottom) held = false;   // my201: back at the bottom = follow as usual
 
   // Auto-hide is a small-screen affordance; CSS pins the header on wide screens.
   if (window.innerWidth >= 700) { lastScrollTop = st; return; }
@@ -53,11 +54,34 @@ messagesEl.addEventListener('scroll', () => {
   lastScrollTop = st;
 });
 
+// my201 (Michael 11 Dec 2026, Q1 B, Q2 A): a reply being written is followed only until its purple line (the top
+// of the newest reply box) reaches the top of the screen; it then holds there while the rest fills in below. Only
+// a reply that comes AFTER his last message counts. His finger, wheel or keys let go of the hold. Opening a chat
+// with a new reply still goes to its end (my189, his choice).
+const TOP_GAP = 8;   // px left above the purple line so it stays in sight
+let held = false;
+['touchstart', 'touchmove', 'wheel', 'keydown', 'pointerdown'].forEach((e) =>
+  messagesEl.addEventListener(e, () => { held = false; }, { passive: true }));
+
+function newestReplyTop() {
+  for (let n = messagesEl.lastElementChild; n; n = n.previousElementSibling) {
+    if (!n.classList.contains('bubble') || n.offsetParent === null) continue;   // tool rows, info lines, hidden chats
+    if (n.classList.contains('bubble-user')) return null;
+    if (n.classList.contains('bubble-assistant')) {
+      return n.getBoundingClientRect().top - messagesEl.getBoundingClientRect().top + messagesEl.scrollTop - TOP_GAP;
+    }
+  }
+  return null;
+}
+
 export function scrollBottom(force) {
-  if (force) S.stickToBottom = true;
+  if (force) { S.stickToBottom = true; held = false; }
   if (S.suppressAutoScroll) return;
-  if (S.stickToBottom) {
+  if (S.stickToBottom || held) {
     markProgrammaticScroll();
-    messagesEl.scrollTop = messagesEl.scrollHeight;
+    const end = messagesEl.scrollHeight - messagesEl.clientHeight;
+    const top = force ? null : newestReplyTop();
+    if (top != null && top < end) { held = true; messagesEl.scrollTop = Math.max(0, top); }
+    else messagesEl.scrollTop = messagesEl.scrollHeight;
   }
 }
