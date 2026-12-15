@@ -1,5 +1,5 @@
 name: "Alf Ai"
-version: "1.17.0-my201"
+version: "1.17.0-my202"
 slug: "my-claude-code-ui"
 description: "Claude Code in your browser with Home Assistant integration and mobile-friendly chat UI."
 url: "https://github.com/Melmac96/home-assistant-claude-code"
@@ -20,6 +20,118 @@ auth_api: true
 hassio_api: true
 hassio_role: manager
 usb: true
+# Alf Ai my202 (Michael 15 Dec 2026, his Q2 A): "make it so u can see any hard drives plugged into Ur usb ports
+# alright & do anything you need to with them". USB hard drives show up as /dev/sd<letter><part>. The Supervisor skips
+# any listed path that is not plugged in when Alf Ai starts, and gives access by itself when one is plugged in later
+# (hardware event). It never gives the drive Home Assistant runs from (policy: used by system), which is the NVMe here.
+# SYS_RAWIO lets smartctl read a drive's health record through the USB box.
+privileged:
+  - SYS_RAWIO
+devices:
+  - /dev/sda
+  - /dev/sda1
+  - /dev/sda2
+  - /dev/sda3
+  - /dev/sda4
+  - /dev/sda5
+  - /dev/sda6
+  - /dev/sda7
+  - /dev/sda8
+  - /dev/sda9
+  - /dev/sda10
+  - /dev/sda11
+  - /dev/sda12
+  - /dev/sdb
+  - /dev/sdb1
+  - /dev/sdb2
+  - /dev/sdb3
+  - /dev/sdb4
+  - /dev/sdb5
+  - /dev/sdb6
+  - /dev/sdb7
+  - /dev/sdb8
+  - /dev/sdb9
+  - /dev/sdb10
+  - /dev/sdb11
+  - /dev/sdb12
+  - /dev/sdc
+  - /dev/sdc1
+  - /dev/sdc2
+  - /dev/sdc3
+  - /dev/sdc4
+  - /dev/sdc5
+  - /dev/sdc6
+  - /dev/sdc7
+  - /dev/sdc8
+  - /dev/sdc9
+  - /dev/sdc10
+  - /dev/sdc11
+  - /dev/sdc12
+  - /dev/sdd
+  - /dev/sdd1
+  - /dev/sdd2
+  - /dev/sdd3
+  - /dev/sdd4
+  - /dev/sdd5
+  - /dev/sdd6
+  - /dev/sdd7
+  - /dev/sdd8
+  - /dev/sdd9
+  - /dev/sdd10
+  - /dev/sdd11
+  - /dev/sdd12
+  - /dev/sde
+  - /dev/sde1
+  - /dev/sde2
+  - /dev/sde3
+  - /dev/sde4
+  - /dev/sde5
+  - /dev/sde6
+  - /dev/sde7
+  - /dev/sde8
+  - /dev/sde9
+  - /dev/sde10
+  - /dev/sde11
+  - /dev/sde12
+  - /dev/sdf
+  - /dev/sdf1
+  - /dev/sdf2
+  - /dev/sdf3
+  - /dev/sdf4
+  - /dev/sdf5
+  - /dev/sdf6
+  - /dev/sdf7
+  - /dev/sdf8
+  - /dev/sdf9
+  - /dev/sdf10
+  - /dev/sdf11
+  - /dev/sdf12
+  - /dev/sdg
+  - /dev/sdg1
+  - /dev/sdg2
+  - /dev/sdg3
+  - /dev/sdg4
+  - /dev/sdg5
+  - /dev/sdg6
+  - /dev/sdg7
+  - /dev/sdg8
+  - /dev/sdg9
+  - /dev/sdg10
+  - /dev/sdg11
+  - /dev/sdg12
+  - /dev/sdh
+  - /dev/sdh1
+  - /dev/sdh2
+  - /dev/sdh3
+  - /dev/sdh4
+  - /dev/sdh5
+  - /dev/sdh6
+  - /dev/sdh7
+  - /dev/sdh8
+  - /dev/sdh9
+  - /dev/sdh10
+  - /dev/sdh11
+  - /dev/sdh12
 # Both legacy map types are gone: `config` was deprecated in Supervisor 2023.11
 # (it mounted HA's config at /config) and `all_addon_configs` in 2026.07 (the
 # add-on -> app rename). The explicit `path` on each keeps the in-container
