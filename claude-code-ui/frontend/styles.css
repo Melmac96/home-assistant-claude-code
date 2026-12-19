@@ -1342,6 +1342,7 @@ html { touch-action: pan-x pan-y; }
 .acc-big { font-size: 20px; font-weight: 700; color: #859eaf; text-align: center; line-height: 1.2; }
 .acc-tname { font-weight: 700; color: #859eaf; text-align: center; overflow-wrap: anywhere; }
 .acc-temail { font-size: 11px; color: #78808a; text-align: center; overflow-wrap: anywhere; }
+.acc-tpay { font-size: 11px; color: #78808a; text-align: center; margin-top: 1px; }   /* my203: Paid on line */
 .acc-chip { align-self: center; font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 999px; border: 1px solid var(--border); white-space: nowrap; }
 .acc-chip.acc-g { color: #46bb68; border-color: #46bb68; }
 .acc-chip.acc-r { color: #a6746f; border-color: #a6746f; }

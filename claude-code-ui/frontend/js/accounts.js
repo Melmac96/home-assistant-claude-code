@@ -23,6 +23,8 @@ const SHORT = { 'thereades@gmail.com': 'Main', 'thereades.uk@gmail.com': '2nd', 
 const PAID = { 'thereades@gmail.com': 'PAID - Main Claude Pro Account', 'thereades.uk@gmail.com': 'PAID - 2nd Claude Pro Account', 'rf.mike1969@gmail.com': 'PAID - 3rd Claude Pro Account', 'readerufus@gmail.com': 'PAID - 4th Claude Pro Account', 'rufusreade1969@gmail.com': 'PAID - 5th Claude Pro Account', 'rf.mike@gmail.com': 'GOING - old 3rd Claude Pro Account' };
 const ORDER = ['thereades@gmail.com', 'thereades.uk@gmail.com', 'rf.mike1969@gmail.com', 'readerufus@gmail.com', 'rufusreade1969@gmail.com', 'rf.mike@gmail.com'];
 const rank = (e) => { const i = ORDER.indexOf(String(e).toLowerCase()); return i < 0 ? 99 : i; };
+// my203 (Michael 19 Dec 2026, his Q3 C: 'As A but just put this - Paid on 3rd'): the day each account's monthly payment goes out, a small grey line under the email.
+const PAYDAY = { 'thereades@gmail.com': '3rd', 'thereades.uk@gmail.com': '28th', 'rf.mike1969@gmail.com': '2nd', 'readerufus@gmail.com': '20th', 'rufusreade1969@gmail.com': '23rd' };
 export const shortName = (email) => SHORT[String(email).toLowerCase()] || String(email).split('@')[0];   // my78: also used by the chat tabs
 
 // my115: says whether it went; with no link he is told and the button is not left greyed out
@@ -101,6 +103,7 @@ function drawTiles() {
     const f5 = fig(q, 'five_hour'), f7 = fig(q, 'seven_day');
     const t = mk('div', 'acc-tile' + (wide ? ' acc-wide' : '') + (isHeld ? ' acc-held' : a.active ? ' acc-on' : ''));
     t.append(mk('div', 'acc-big', shortName(a.email)), mk('div', 'acc-temail', wide ? a.email : a.email.split('@')[0]));
+    const pay = PAYDAY[String(a.email).toLowerCase()]; if (pay) t.append(mk('div', 'acc-tpay', 'Paid on ' + pay));
     const due = msg.pending && msg.pending.email === a.email;
     const myTurn = !!(turn && turn.emails && turn.emails.includes(e));   // my188: in the pair whose turn it is
     let chip;
