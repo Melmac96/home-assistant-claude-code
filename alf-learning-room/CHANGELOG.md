@@ -1,4 +1,8 @@
 # Changelog
+## 0.4.0
+- Health and money can be unlocked (Michael 25 Dec 2026): the 'never talk about' line only names areas still locked; health and money join the learning turns.
+- Reads Michael's rules from a private teach.json in the add-on's own config folder (read only, never in git) and keeps each once as a note he told Alf.
+
 ## 0.3.0
 - Learns all day, slowly (Michael 25 Dec 2026): a look every 15 minutes, a small learning step every 30 minutes (2 notes and 1 question at most, one area at a time), using at most half the processor; waits while the mini PC is busy or Michael is chatting. The big 02:30 review stays.
 - No near-repeats; never guesses why something happens; areas Alf cannot see yet get a question only.

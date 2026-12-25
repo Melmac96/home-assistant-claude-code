@@ -41,7 +41,7 @@ LOG = os.path.join(DATA, "learn-log.jsonl")
 ENGINE = os.path.join(DATA, "engine.jsonl")
 CHAT = os.path.join(DATA, "chat.json")
 MEMORY_DIR = os.path.join(DATA, "memory")
-VERSION = "0.3.0"
+VERSION = "0.4.0"
 
 AREAS = {
     "day": "You and your day",
@@ -62,7 +62,8 @@ STEP_EVERY_MIN = 30            # a small learning step every 30 minutes, day and
 STEP_NOTES, STEP_QUESTIONS = 2, 1
 GENTLE_THREADS = 4             # the brain uses at most half of the mini PC's 8 processor parts, so it is slower but gentle
 BUSY_PROCESSOR = 60            # skip a step while the mini PC is busier than this (%), try again next time
-FOCUS_ORDER = ["day", "home", "milo", "devices", "likes", "people"]
+FOCUS_ORDER = ["day", "home", "health", "milo", "money", "devices", "likes", "people"]   # locked ones are skipped
+TEACH = os.environ.get("ALF_TEACH", "/config/teach.json")   # his private rules (addon_config folder, never in git)
 ALLOWED_IPS = {"172.30.32.2", "172.30.32.1"}   # only Home Assistant (its ingress, and the My Alf app's my_alf part) may talk to the API
 
 LOCK = threading.Lock()
@@ -181,6 +182,34 @@ FIRST_NOTES = [
 ]
 
 
+def lock_line():
+    """The 'never write about' line, only for areas that are still locked (Michael unlocked health + money 25 Dec 2026)."""
+    names = [AREAS[a].lower() for a in sorted(locked_areas()) if a in AREAS]
+    return f"Never write or talk about his {' or '.join(names)}. " if names else ""
+
+
+def teach_sync():
+    """Adds Michael's rules from his private teach file as notes he told Alf (right), once each."""
+    items = load(TEACH, [])
+    if not isinstance(items, list) or not items:
+        return 0
+    added = 0
+    with LOCK:
+        notes = load(NOTES, [])
+        told = {norm(n["text"]) for n in notes if n["source"] == "told"}
+        for item in items:
+            area, text = str(item.get("area", "")), str(item.get("text", "")).strip()
+            if area in AREAS and 8 <= len(text) <= 400 and norm(text) not in told:
+                notes.append(new_note(area, text, "told", "right"))
+                told.add(norm(text))
+                added += 1
+        if added:
+            save(NOTES, notes)
+    if added:
+        log("taught", added=added)
+    return added
+
+
 def first_start():
     if not os.path.exists(LADDER):
         ladder = []
@@ -233,6 +262,7 @@ def hourly_look():
         with open(READINGS, "a") as f:
             for row in rows:
                 f.write(json.dumps(row, ensure_ascii=False) + "\n")
+    teach_sync()
     set_status(last_hourly=stamp(), next_look=(now_uk() + timedelta(minutes=LOOK_EVERY_MIN)).isoformat(timespec="seconds"),
                learning_now="Resting until the next look")
     log("hourly_look", kept=len(rows))
@@ -410,7 +440,7 @@ def learn(kind="night", focus=None):
         "Never guess WHY something happens (the heating switches itself on and off by its own schedule): write what the "
         "readings show, or ask Michael why. "
         "Only use these areas: " + ", ".join(f"{k} ({v})" for k, v in open_areas.items()) + ". "
-        "Never write about his health or money. "
+        + lock_line() +
         'Answer only with JSON: {"notes":[{"area":"home","text":"..."}],"questions":[{"area":"day","text":"..."}]}'
     )
     try:
@@ -711,7 +741,7 @@ def chat_with_alf(text):
     prompt = ("You are Alf, a friendly helper who is learning about Michael and his flat in the UK. You can only LOOK at the "
               "home, never switch or change anything; if he asks you to change something, say kindly that you can only look. "
               "Answer in plain, short UK English (at most 4 sentences). Never guess: if you do not know, say so and ask him. "
-              "Never talk about his health or money. Only say what is written below: never make up details "
+              + lock_line() + "Only say what is written below: never make up details "
               "(for example about Milo or where anyone is). The readings are measurements, not settings. "
               f"It is now {now_uk():%A %d %B, %H:%M} UK time.\n\nWhat you remember about him:\n" + "\n".join("- " + m for m in remembered)
               + "\n\nLatest readings:\n" + ("\n".join(latest) or "- none yet") + "\n\nThe chat so far:\n" + (recent or "(new chat)")

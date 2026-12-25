@@ -1,5 +1,5 @@
 name: "Alf Learning Room"
-version: "0.3.0"
+version: "0.4.0"
 slug: "alf-learning-room"
 description: "Alf's private Learning Room: a read-only look at the home, his notes and his questions for Michael."
 url: "https://github.com/Melmac96/home-assistant-claude-code"
@@ -15,6 +15,9 @@ panel_icon: mdi:school
 panel_title: "Alf Learning Room"
 # READ-ONLY: Home Assistant access is used for GET /api/states only. There is no code that switches or changes anything.
 homeassistant_api: true
+# Its own private folder (read only): Michael's rules in teach.json, written there from his Home Assistant, never in git.
+map:
+  - addon_config:ro
 options:
   ollama_url: "http://76e18fb5-ollama:11434"
   model: "qwen3.5:4b"
