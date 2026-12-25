@@ -1,4 +1,8 @@
 # Changelog
+## 0.4.1
+- Alf can look at Michael's main devices (lights, TVs, movement, doors and windows, Milo, fans and appliances), listed in his private watch.json. Still look only.
+- A small learning step only reads the area it is learning about, and the readings are kept to a size the brain can take in.
+
 ## 0.4.0
 - Health and money can be unlocked (Michael 25 Dec 2026): the 'never talk about' line only names areas still locked; health and money join the learning turns.
 - Reads Michael's rules from a private teach.json in the add-on's own config folder (read only, never in git) and keeps each once as a note he told Alf.

@@ -64,6 +64,8 @@ GENTLE_THREADS = 4             # the brain uses at most half of the mini PC's 8 
 BUSY_PROCESSOR = 60            # skip a step while the mini PC is busier than this (%), try again next time
 FOCUS_ORDER = ["day", "home", "health", "milo", "money", "devices", "likes", "people"]   # locked ones are skipped
 TEACH = os.environ.get("ALF_TEACH", "/config/teach.json")   # his private rules (addon_config folder, never in git)
+WATCH = os.environ.get("ALF_WATCH", "/config/watch.json")   # his main devices for Alf to look at (his yes 25 Dec 2026), private
+SUMMARY_MAX_CHARS = 6000      # keeps a learning step inside the brain's 8192 reading space now he sees many devices
 ALLOWED_IPS = {"172.30.32.2", "172.30.32.1"}   # only Home Assistant (its ingress, and the My Alf app's my_alf part) may talk to the API
 
 LOCK = threading.Lock()
@@ -237,8 +239,37 @@ def read_value(state, how):
     return None
 
 
+def watch_sync():
+    """Keeps the ladder in step with his watch file: new devices are added, ones taken off the file are removed.
+    The first readings (FIRST_LADDER) are never touched. Still read-only: these are only looked at."""
+    items = load(WATCH, [])
+    if not isinstance(items, list):
+        return
+    want = {}
+    for i in items:
+        if isinstance(i, dict) and i.get("entity_id") and i.get("name") and i.get("area") in AREAS:
+            want[(i["entity_id"], i.get("value", "state"))] = i
+    with LOCK:
+        ladder = load(LADDER, [])
+        keep = [i for i in ladder if i.get("source") != "watch" or (i["entity_id"], i.get("value", "state")) in want]
+        have = {(i["entity_id"], i.get("value", "state")) for i in keep}
+        added = 0
+        for key, i in want.items():
+            if key not in have:
+                keep.append({"entity_id": i["entity_id"], "name": str(i["name"])[:80], "area": i["area"],
+                             "value": i.get("value", "state"), "unit": str(i.get("unit", ""))[:8], "source": "watch",
+                             "id": uuid.uuid4().hex[:8], "added": stamp(), "last_checked": None, "last_value": None})
+                added += 1
+        removed = len(ladder) - (len(keep) - added)
+        if added or removed:
+            save(LADDER, keep)
+    if added or removed:
+        log("watch_synced", added=added, removed=removed)
+
+
 def hourly_look():
     set_status(learning_now="Looking round the home")
+    watch_sync()
     ladder = load(LADDER, [])
     locked = locked_areas()
     rows, cache = [], {}
@@ -408,7 +439,11 @@ def learn(kind="night", focus=None):
     known = [n["text"] for n in notes if n["status"] == "right"][-40:]
     unsure = [n["text"] for n in notes if n["status"] == "new"][-20:]
     facts = count_patterns(6 if step else 24)
+    if step and focus and any(f.get("area") == focus for f in facts):
+        facts = [f for f in facts if f.get("area") == focus]   # a small step only reads its own area
     summary = [f["text"] for f in facts] or day_summary()
+    while len("\n".join(summary)) > SUMMARY_MAX_CHARS and len(summary) > 1:
+        summary.pop()
     hours = len({r["t"][:13] for r in readings_since(24)})
     if not step and not facts and hours < 6:  # too little to learn from yet (e.g. the first day)
         set_status(last_night=stamp(), learning_now="Resting until the next look",
@@ -630,7 +665,7 @@ def count_patterns(hours=24):
                 break
         if nums:
             lo, hi = min(nums, key=lambda x: x[0]), max(nums, key=lambda x: x[0])
-            facts.append({"name": item["name"], "kind": "number",
+            facts.append({"name": item["name"], "area": item["area"], "kind": "number",
                           "text": f"{item['name']}: lowest {lo[0]:g}{unit} at {lo[1]:%H:%M}, highest {hi[0]:g}{unit} at {hi[1]:%H:%M}"})
             continue
         # on/off style: how long in each state, and the exact times it changed
@@ -645,7 +680,7 @@ def count_patterns(hours=24):
         if points[0][0] < start:
             changes.insert(0, f"already {points[0][1]} at the start ({start:%H:%M})")
         total = " , ".join(f"{v} {secs / 3600:.1f} hours" for v, secs in sorted(spans.items(), key=lambda x: -x[1]))
-        facts.append({"name": item["name"], "kind": "states", "changes": len(changes),
+        facts.append({"name": item["name"], "area": item["area"], "kind": "states", "changes": len(changes),
                       "text": f"{item['name']}: {total}; " + ("; ".join(changes[:16]) or "no changes")})
     return facts
 
