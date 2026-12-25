@@ -93,6 +93,18 @@ def set_status(**changes):
         save(STATUS, s)
 
 
+def env(name):
+    """Add-on settings from Home Assistant; under s6 they may only be in its env folder."""
+    v = os.environ.get(name, "")
+    if not v:
+        try:
+            with open("/run/s6/container_environment/" + name) as f:
+                v = f.read().strip()
+        except OSError:
+            pass
+    return v
+
+
 class ReadOnlyHA:
     """The ONLY way this add-on touches Home Assistant: read one entity's state."""
 
@@ -104,7 +116,7 @@ class ReadOnlyHA:
         req = urllib.request.Request(
             self.BASE + entity_id,
             method="GET",
-            headers={"Authorization": "Bearer " + os.environ.get("SUPERVISOR_TOKEN", "")},
+            headers={"Authorization": "Bearer " + env("SUPERVISOR_TOKEN")},
         )
         with urllib.request.urlopen(req, timeout=20) as r:
             return json.load(r)
@@ -468,6 +480,6 @@ def scheduler():
 if __name__ == "__main__":
     first_start()
     set_status(started=stamp(), learning_now="Starting up")
-    log("started", version=os.environ.get("BUILD_VERSION", ""))
+    log("started", version=env("BUILD_VERSION"))
     threading.Thread(target=scheduler, daemon=True).start()
     ThreadingHTTPServer(("0.0.0.0", 8099), Api).serve_forever()
