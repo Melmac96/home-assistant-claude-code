@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.1.1 (26 Dec 2026)
+- Home Assistant sign-in fixed (the token is in the s6 env folder, not the normal environment).
+
 ## 0.1.0 (25 Dec 2026)
 - First version (Michael 25 Dec 2026: "build a new app that listen all the time & notes everything we need for each device").
 - Records on the Dream Router every message going out of the flat, per device; full detail for the small home devices, only connection starts for TVs, phones and other big streamers.

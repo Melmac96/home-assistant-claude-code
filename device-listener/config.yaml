@@ -1,5 +1,5 @@
 name: "Device Listener"
-version: "0.1.0"
+version: "0.1.1"
 slug: "device-listener"
 description: "Listens all the time (read only) to who every device in the flat talks to on the internet, and learns what each message is for."
 url: "https://github.com/Melmac96/home-assistant-claude-code"

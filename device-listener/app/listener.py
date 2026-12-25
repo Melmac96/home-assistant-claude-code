@@ -42,6 +42,18 @@ STATE = {"started": time.time(), "last_fetch": None, "last_fetch_ok": None, "las
 DBLOCK = threading.Lock()
 
 
+def env(name):
+    """Add-on settings from Home Assistant; under s6 they may only be in its env folder (same as Alf Learning Room)."""
+    v = os.environ.get(name, "")
+    if not v:
+        try:
+            with open("/run/s6/container_environment/" + name) as f:
+                v = f.read().strip()
+        except OSError:
+            pass
+    return v
+
+
 def now_uk():
     return datetime.now(UK)
 
@@ -381,9 +393,11 @@ def ha_watch():
         try:
             ws = websocket.create_connection("ws://supervisor/core/websocket", timeout=60)
             ws.recv()
-            ws.send(json.dumps({"type": "auth", "access_token": os.environ.get("SUPERVISOR_TOKEN", "")}))
-            if json.loads(ws.recv()).get("type") != "auth_ok":
-                raise RuntimeError("Home Assistant sign-in refused")
+            ws.send(json.dumps({"type": "auth", "access_token": env("SUPERVISOR_TOKEN")}))
+            ans = json.loads(ws.recv())
+            if ans.get("type") != "auth_ok":
+                tok = env("SUPERVISOR_TOKEN")
+                raise RuntimeError(f"Home Assistant sign-in refused ({ans.get('type')} {ans.get('message', '')}; token {'present' if tok else 'missing'})")
             refresh_registry(ws, 1)
             ws.send(json.dumps({"id": 10, "type": "subscribe_events", "event_type": "state_changed"}))
             STATE["ha_link"] = "connected"
