@@ -1,0 +1,7 @@
+# Changelog
+
+## 0.1.0 (25 Dec 2026)
+- First version (Michael 25 Dec 2026: "build a new app that listen all the time & notes everything we need for each device").
+- Records on the Dream Router every message going out of the flat, per device; full detail for the small home devices, only connection starts for TVs, phones and other big streamers.
+- Learns for each device: where it talks to, how often it checks in, which messages line up with Home Assistant changes, and keeps readable (not locked) messages word for word.
+- One page with a box for each device.

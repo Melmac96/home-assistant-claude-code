@@ -1,0 +1,37 @@
+name: "Device Listener"
+version: "0.1.0"
+slug: "device-listener"
+description: "Listens all the time (read only) to who every device in the flat talks to on the internet, and learns what each message is for."
+url: "https://github.com/Melmac96/home-assistant-claude-code"
+arch:
+  - aarch64
+  - amd64
+startup: application
+boot: auto
+init: false
+ingress: true
+ingress_port: 8099
+panel_icon: mdi:ear-hearing
+panel_title: "Device Listener"
+# READ ONLY: Home Assistant access is used to read the device list and watch state changes. Nothing is switched or changed.
+homeassistant_api: true
+map:
+  - addon_config:rw
+# Raw router recordings are big and only kept 2 days: never put them in Home Assistant backups (5 GB limit).
+backup_exclude:
+  - "raw/*"
+options:
+  router_host: "192.168.1.254"
+  router_user: "root"
+  router_password: ""
+  unifi_user: "homeassistant"
+  unifi_password: ""
+  light_ips: []
+schema:
+  router_host: str
+  router_user: str
+  router_password: password
+  unifi_user: str
+  unifi_password: password
+  light_ips:
+    - str
