@@ -1,4 +1,8 @@
 # Changelog
+## 0.4.2
+- Hourly batches (Michael 25 Dec 2026): a device or fact in watch.json or teach.json with a "from" time stays out until that UK time, so new readings arrive a batch each hour.
+- A small learning step now fetches only its own area's history, 40 devices at a time; when there is too much to read at once it starts at a different place each time so nothing is always left out.
+
 ## 0.4.1
 - Alf can look at Michael's main devices (lights, TVs, movement, doors and windows, Milo, fans and appliances), listed in his private watch.json. Still look only.
 - A small learning step only reads the area it is learning about, and the readings are kept to a size the brain can take in.

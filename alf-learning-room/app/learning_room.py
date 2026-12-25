@@ -19,6 +19,7 @@ Home Assistant's own history; the brain only puts them into words), the mem0 mem
 import difflib
 import json
 import os
+import random
 import re
 import threading
 import time
@@ -149,11 +150,14 @@ class ReadOnlyHA:
         if not ids or not all(re.fullmatch(r"[a-z_]+\.[a-z0-9_]+", e) for e in ids):
             return []
         start = (now_uk() - timedelta(hours=hours)).isoformat(timespec="seconds")
-        url = ("http://supervisor/core/api/history/period/" + urllib.parse.quote(start)
-               + "?filter_entity_id=" + ",".join(ids) + "&significant_changes_only=0")
-        req = urllib.request.Request(url, method="GET", headers={"Authorization": "Bearer " + env("SUPERVISOR_TOKEN")})
-        with urllib.request.urlopen(req, timeout=60) as r:
-            return json.load(r)
+        out = []
+        for n in range(0, len(ids), 40):   # 40 at a time keeps the web address short now he sees many devices
+            url = ("http://supervisor/core/api/history/period/" + urllib.parse.quote(start)
+                   + "?filter_entity_id=" + ",".join(ids[n:n + 40]) + "&significant_changes_only=0")
+            req = urllib.request.Request(url, method="GET", headers={"Authorization": "Bearer " + env("SUPERVISOR_TOKEN")})
+            with urllib.request.urlopen(req, timeout=60) as r:
+                out.extend(json.load(r) or [])
+        return out
 
 
 HA = ReadOnlyHA()
@@ -190,6 +194,18 @@ def lock_line():
     return f"Never write or talk about his {' or '.join(names)}. " if names else ""
 
 
+def released(item):
+    """Hourly batches (his yes 25 Dec 2026): an item with a 'from' time stays out until that UK time."""
+    f = item.get("from")
+    if not f:
+        return True
+    try:
+        t = datetime.fromisoformat(str(f))
+    except ValueError:
+        return False
+    return (t if t.tzinfo else t.replace(tzinfo=UK)) <= now_uk()
+
+
 def teach_sync():
     """Adds Michael's rules from his private teach file as notes he told Alf (right), once each."""
     items = load(TEACH, [])
@@ -200,6 +216,8 @@ def teach_sync():
         notes = load(NOTES, [])
         told = {norm(n["text"]) for n in notes if n["source"] == "told"}
         for item in items:
+            if not isinstance(item, dict) or not released(item):
+                continue
             area, text = str(item.get("area", "")), str(item.get("text", "")).strip()
             if area in AREAS and 8 <= len(text) <= 400 and norm(text) not in told:
                 notes.append(new_note(area, text, "told", "right"))
@@ -247,7 +265,7 @@ def watch_sync():
         return
     want = {}
     for i in items:
-        if isinstance(i, dict) and i.get("entity_id") and i.get("name") and i.get("area") in AREAS:
+        if isinstance(i, dict) and i.get("entity_id") and i.get("name") and i.get("area") in AREAS and released(i):
             want[(i["entity_id"], i.get("value", "state"))] = i
     with LOCK:
         ladder = load(LADDER, [])
@@ -321,9 +339,9 @@ def readings_since(hours):
         return []
 
 
-def day_summary():
+def day_summary(area=None):
     """Plain lines describing the last 24 hours of readings, for Alf to learn from."""
-    ladder = {i["id"]: i for i in load(LADDER, [])}
+    ladder = {i["id"]: i for i in load(LADDER, []) if area is None or i["area"] == area}
     since = (now_uk() - timedelta(hours=24)).isoformat()
     series = {}
     try:
@@ -438,10 +456,11 @@ def learn(kind="night", focus=None):
     waiting = [q for q in questions if q["status"] == "waiting"]
     known = [n["text"] for n in notes if n["status"] == "right"][-40:]
     unsure = [n["text"] for n in notes if n["status"] == "new"][-20:]
-    facts = count_patterns(6 if step else 24)
-    if step and focus and any(f.get("area") == focus for f in facts):
-        facts = [f for f in facts if f.get("area") == focus]   # a small step only reads its own area
-    summary = [f["text"] for f in facts] or day_summary()
+    facts = count_patterns(6 if step else 24, focus if step else None)   # a small step only reads its own area
+    summary = [f["text"] for f in facts] or day_summary(focus if step else None)
+    if len("\n".join(summary)) > SUMMARY_MAX_CHARS:   # too many to read at once: start somewhere new each time
+        k = random.randrange(len(summary))
+        summary = summary[k:] + summary[:k]
     while len("\n".join(summary)) > SUMMARY_MAX_CHARS and len(summary) > 1:
         summary.pop()
     hours = len({r["t"][:13] for r in readings_since(24)})
@@ -628,9 +647,9 @@ def _clock(iso):
     return datetime.fromisoformat(iso.replace("Z", "+00:00")).astimezone(UK).strftime("%H:%M")
 
 
-def count_patterns(hours=24):
-    """Exact facts from Home Assistant's own history for every open reading on the ladder."""
-    ladder = [i for i in load(LADDER, []) if i["area"] not in locked_areas()]
+def count_patterns(hours=24, area=None):
+    """Exact facts from Home Assistant's own history for every open reading on the ladder (or one area)."""
+    ladder = [i for i in load(LADDER, []) if i["area"] not in locked_areas() and (area is None or i["area"] == area)]
     if not ladder:
         return []
     try:
