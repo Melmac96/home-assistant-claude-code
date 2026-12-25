@@ -9,12 +9,19 @@ Data lives in /data (the add-on's own folder, inside Home Assistant backups):
   notes.json       Alf's notes about Michael and the home (new / right / wrong)
   questions.json   Alf's questions for Michael (at most 100 waiting)
   status.json      what Alf is doing now, last hourly look, last night's learning
+  engine.jsonl     Alf's engine every 10 minutes (processor, memory, temperature), 7 days
+  chat.json        his chat with Alf (last 300 lines)
+  memory/          the memory library's store (right notes only, never locked areas)
+
+0.2.0 (25 Dec 2026, Michael's Q2 C): engine numbers, plain counting (code works out the exact times from
+Home Assistant's own history; the brain only puts them into words), the mem0 memory library, and a chat.
 """
 import json
 import os
 import re
 import threading
 import time
+import urllib.parse
 import urllib.request
 import uuid
 from datetime import datetime, timedelta
@@ -22,7 +29,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from zoneinfo import ZoneInfo
 
 UK = ZoneInfo("Europe/London")
-DATA = "/data"
+DATA = os.environ.get("ALF_DATA", "/data")   # a spare folder for tests
 OPTIONS = os.path.join(DATA, "options.json")
 LADDER = os.path.join(DATA, "ladder.json")
 READINGS = os.path.join(DATA, "readings.jsonl")
@@ -30,6 +37,10 @@ NOTES = os.path.join(DATA, "notes.json")
 QUESTIONS = os.path.join(DATA, "questions.json")
 STATUS = os.path.join(DATA, "status.json")
 LOG = os.path.join(DATA, "learn-log.jsonl")
+ENGINE = os.path.join(DATA, "engine.jsonl")
+CHAT = os.path.join(DATA, "chat.json")
+MEMORY_DIR = os.path.join(DATA, "memory")
+VERSION = "0.2.0"
 
 AREAS = {
     "day": "You and your day",
@@ -44,7 +55,7 @@ AREAS = {
 MAX_WAITING_QUESTIONS = 100
 NOTES_FOR_FULL_METER = 25      # right notes in an area that fill its "Knows you" bar
 READINGS_KEEP_DAYS = 60
-INGRESS_IP = "172.30.32.2"     # only Home Assistant's ingress may talk to the API
+ALLOWED_IPS = {"172.30.32.2", "172.30.32.1"}   # only Home Assistant (its ingress, and the My Alf app's my_alf part) may talk to the API
 
 LOCK = threading.Lock()
 
@@ -119,6 +130,18 @@ class ReadOnlyHA:
             headers={"Authorization": "Bearer " + env("SUPERVISOR_TOKEN")},
         )
         with urllib.request.urlopen(req, timeout=20) as r:
+            return json.load(r)
+
+    def get_history(self, entity_ids, hours):
+        """Read (GET) Home Assistant's own history for a few entities: exact change times, nothing written."""
+        ids = sorted(set(entity_ids))
+        if not ids or not all(re.fullmatch(r"[a-z_]+\.[a-z0-9_]+", e) for e in ids):
+            return []
+        start = (now_uk() - timedelta(hours=hours)).isoformat(timespec="seconds")
+        url = ("http://supervisor/core/api/history/period/" + urllib.parse.quote(start)
+               + "?filter_entity_id=" + ",".join(ids) + "&significant_changes_only=0")
+        req = urllib.request.Request(url, method="GET", headers={"Authorization": "Bearer " + env("SUPERVISOR_TOKEN")})
+        with urllib.request.urlopen(req, timeout=60) as r:
             return json.load(r)
 
 
@@ -269,18 +292,33 @@ def norm(text):
     return re.sub(r"[^a-z0-9 ]", "", text.lower()).strip()
 
 
-def ask_alf(prompt):
+def ask_alf(prompt, json_mode=True):
     opts = options()
-    body = json.dumps({
+    req_body = {
         "model": opts.get("model", "qwen3.5:4b"),
         "messages": [{"role": "user", "content": prompt}],
-        "stream": False, "format": "json", "think": False,
-        "options": {"temperature": 0.4}, "keep_alive": "5m",
-    }).encode()
+        "stream": False, "think": False,
+        "options": {"temperature": 0.4, "num_ctx": 8192}, "keep_alive": "5m",
+    }
+    if json_mode:
+        req_body["format"] = "json"
+    body = json.dumps(req_body).encode()
     req = urllib.request.Request(opts.get("ollama_url", "http://76e18fb5-ollama:11434").rstrip("/") + "/api/chat",
                                  data=body, method="POST", headers={"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=900) as r:
-        return json.loads(json.load(r)["message"]["content"])
+        out = json.load(r)
+    # speed of this answer, straight from the brain's own timings (one word is about 1.3 tokens)
+    ev, evd = out.get("eval_count") or 0, out.get("eval_duration") or 0
+    pe, ped = out.get("prompt_eval_count") or 0, out.get("prompt_eval_duration") or 0
+    if ev and evd:
+        LAST_SPEED.update({"t": stamp(), "tokens_per_second": round(ev / (evd / 1e9), 1),
+                           "words_per_second": round(ev / (evd / 1e9) / 1.3, 1),
+                           "reading_tokens_per_second": round(pe / (ped / 1e9), 1) if pe and ped else None,
+                           "answer_tokens": ev, "question_tokens": pe,
+                           "seconds": round((out.get("total_duration") or 0) / 1e9, 1)})
+        set_status(last_speed=dict(LAST_SPEED))
+    content = out["message"]["content"]
+    return json.loads(content) if json_mode else content
 
 
 def night_learning():
@@ -293,9 +331,10 @@ def night_learning():
     waiting = [q for q in questions if q["status"] == "waiting"]
     known = [n["text"] for n in notes if n["status"] == "right"][-40:]
     unsure = [n["text"] for n in notes if n["status"] == "new"][-20:]
-    summary = day_summary()
+    facts = count_patterns(24)
+    summary = [f["text"] for f in facts] or day_summary()
     hours = len({r["t"][:13] for r in readings_since(24)})
-    if hours < 6:  # too little to learn from yet (e.g. the first day)
+    if not facts and hours < 6:  # too little to learn from yet (e.g. the first day)
         set_status(last_night=stamp(), learning_now="Resting until the next look",
                    last_night_result=f"Skipped: only {hours} hours of readings so far")
         log("night_skipped", hours=hours)
@@ -307,7 +346,9 @@ def night_learning():
         "What you already know (Michael said these are right):\n" + "\n".join("- " + t for t in known) + "\n\n"
         "Notes you wrote that Michael has not checked yet:\n" + ("\n".join("- " + t for t in unsure) or "- none") + "\n\n"
         "Questions already waiting for Michael:\n" + ("\n".join("- " + q["text"] for q in waiting[-30:]) or "- none") + "\n\n"
-        "Readings from his home in the last 24 hours (UK time):\n" + ("\n".join(summary) or "- none yet") + "\n\n"
+        "Facts worked out by code from his home's own history, last 24 hours, UK time. These times are EXACT: use them "
+        "as they are. 'already ... at the start' means it was like that before the 24 hours began, NOT that it changed then:\n"
+        + ("\n".join("- " + t for t in summary) or "- none yet") + "\n\n"
         "Task: write up to 5 NEW notes you can learn from these readings (patterns, not single numbers), and up to "
         f"{min(5, max(room, 0))} NEW short questions for Michael that would help you know him and his home better. "
         "Never repeat a note or question above. Never guess facts you cannot see. "
@@ -347,7 +388,278 @@ def night_learning():
                last_night_result=f"{added_notes} notes and {added_questions} questions in {secs} seconds")
     log("night_learning", notes=added_notes, questions=added_questions, seconds=secs)
     trim_readings()
+    trim_engine()
     return {"ok": True, "notes": added_notes, "questions": added_questions, "seconds": secs}
+
+
+# ---------- Engine numbers (Michael 25 Dec 2026: "as much detail as I can, even CPU/memory") ----------
+SYSTEM_READINGS = {   # System Monitor readings already in Home Assistant (read only, never learned from)
+    "processor": "sensor.system_monitor_processor_use",
+    "temperature": "sensor.system_monitor_processor_temperature",
+    "memory_percent": "sensor.system_monitor_memory_usage",
+    "memory_used_mb": "sensor.system_monitor_memory_use",
+    "memory_free_mb": "sensor.system_monitor_memory_free",
+    "disk_percent": "sensor.system_monitor_disk_usage_config",
+    "load_5": "sensor.system_monitor_load_5_min",
+    "up_since": "sensor.system_monitor_uptime",
+}
+ENGINE_KEEP_DAYS = 7
+LAST_SPEED = {}
+
+
+def ollama_get(path):
+    with urllib.request.urlopen(options().get("ollama_url", "http://76e18fb5-ollama:11434").rstrip("/") + path, timeout=10) as r:
+        return json.load(r)
+
+
+def own_memory_mb():
+    try:
+        with open("/proc/self/status") as f:
+            for line in f:
+                if line.startswith("VmRSS:"):
+                    return round(int(line.split()[1]) / 1024, 1)
+    except OSError:
+        pass
+    return None
+
+
+def engine_now():
+    out = {"t": stamp()}
+    for key, eid in SYSTEM_READINGS.items():
+        try:
+            v = HA.get_state(eid).get("state")
+            out[key] = v if key == "up_since" else float(v)
+        except Exception:
+            out[key] = None
+    out["alf_memory_mb"] = own_memory_mb()
+    try:
+        loaded = ollama_get("/api/ps").get("models", [])
+        out["brains_loaded"] = [{"name": m.get("name"), "memory_mb": round((m.get("size") or 0) / 1048576),
+                                 "graphics_mb": round((m.get("size_vram") or 0) / 1048576),
+                                 "context": m.get("context_length"), "until": m.get("expires_at")} for m in loaded]
+        out["brain_memory_mb"] = sum(b["memory_mb"] for b in out["brains_loaded"])
+        out["brain_ok"] = True
+    except Exception:
+        out["brains_loaded"], out["brain_memory_mb"], out["brain_ok"] = [], None, False
+    return out
+
+
+def engine_tick():
+    row = engine_now()
+    keep = {k: row.get(k) for k in ("t", "processor", "temperature", "memory_percent", "brain_memory_mb", "alf_memory_mb")}
+    with LOCK:
+        with open(ENGINE, "a") as f:
+            f.write(json.dumps(keep) + "\n")
+    set_status(last_engine=row["t"])
+    return row
+
+
+def engine_history(hours=24):
+    since = (now_uk() - timedelta(hours=hours)).isoformat()
+    try:
+        with open(ENGINE) as f:
+            return [r for r in map(json.loads, f) if r["t"] >= since]
+    except OSError:
+        return []
+
+
+def trim_engine():
+    cutoff = (now_uk() - timedelta(days=ENGINE_KEEP_DAYS)).isoformat()
+    rows = engine_history(ENGINE_KEEP_DAYS * 24)
+    with LOCK:
+        with open(ENGINE + ".tmp", "w") as f:
+            f.writelines(json.dumps(r) + "\n" for r in rows if r["t"] >= cutoff)
+        os.replace(ENGINE + ".tmp", ENGINE)
+
+
+def engine_report():
+    now = engine_now()
+    hist = engine_history(24)
+    day = {}
+    for key in ("processor", "temperature", "memory_percent", "brain_memory_mb"):
+        vals = [(r[key], r["t"]) for r in hist if isinstance(r.get(key), (int, float))]
+        if vals:
+            hi = max(vals)
+            day[key] = {"avg": round(sum(v for v, _ in vals) / len(vals), 1), "max": hi[0], "max_at": hi[1][11:16]}
+    try:
+        info = ollama_get("/api/tags").get("models", [])
+        brains = [{"name": m["name"], "size_mb": round(m.get("size", 0) / 1048576),
+                   "size": (m.get("details") or {}).get("parameter_size"),
+                   "packing": (m.get("details") or {}).get("quantization_level")} for m in info]
+    except Exception:
+        brains = []
+    return {"now": now, "last_24h": day, "graph": hist[-144:], "speed": LAST_SPEED, "brains_installed": brains,
+            "brain_in_use": options().get("model", "qwen3.5:4b"), "version": VERSION}
+
+
+# ---------- Plain counting (Michael 25 Dec 2026): code works out the exact times, the brain only words them ----------
+def _clock(iso):
+    return datetime.fromisoformat(iso.replace("Z", "+00:00")).astimezone(UK).strftime("%H:%M")
+
+
+def count_patterns(hours=24):
+    """Exact facts from Home Assistant's own history for every open reading on the ladder."""
+    ladder = [i for i in load(LADDER, []) if i["area"] not in locked_areas()]
+    if not ladder:
+        return []
+    try:
+        hist = HA.get_history([i["entity_id"] for i in ladder], hours)
+    except Exception as e:
+        log("history_failed", error=str(e)[:160])
+        return []
+    by_id = {}
+    for series in hist or []:
+        if series:
+            by_id[series[0]["entity_id"]] = series
+    facts = []
+    start = now_uk() - timedelta(hours=hours)
+    for item in ladder:
+        series = by_id.get(item["entity_id"]) or []
+        how, unit = item.get("value", "state"), item.get("unit", "")
+        points = []
+        for st in series:
+            v = read_value(st, how)
+            if v in (None, "unavailable", "unknown"):
+                continue
+            t = st.get("last_updated") or st.get("last_changed")
+            points.append((datetime.fromisoformat(t.replace("Z", "+00:00")).astimezone(UK), v))
+        if not points:
+            continue
+        nums = []
+        for t, v in points:
+            try:
+                nums.append((float(v), t))
+            except (TypeError, ValueError):
+                nums = None
+                break
+        if nums:
+            lo, hi = min(nums, key=lambda x: x[0]), max(nums, key=lambda x: x[0])
+            facts.append({"name": item["name"], "kind": "number",
+                          "text": f"{item['name']}: lowest {lo[0]:g}{unit} at {lo[1]:%H:%M}, highest {hi[0]:g}{unit} at {hi[1]:%H:%M}"})
+            continue
+        # on/off style: how long in each state, and the exact times it changed
+        spans, changes = {}, []
+        for i, (t, v) in enumerate(points):
+            begin = max(t, start)
+            end = points[i + 1][0] if i + 1 < len(points) else now_uk()
+            spans[str(v)] = spans.get(str(v), 0) + max(0, (end - begin).total_seconds())
+            if i == 0 or v != points[i - 1][1]:
+                if t >= start:
+                    changes.append(f"{v} at {t:%H:%M}")
+        if points[0][0] < start:
+            changes.insert(0, f"already {points[0][1]} at the start ({start:%H:%M})")
+        total = " , ".join(f"{v} {secs / 3600:.1f} hours" for v, secs in sorted(spans.items(), key=lambda x: -x[1]))
+        facts.append({"name": item["name"], "kind": "states", "changes": len(changes),
+                      "text": f"{item['name']}: {total}; " + ("; ".join(changes[:16]) or "no changes")})
+    return facts
+
+
+# ---------- The mem0 memory library (Michael 25 Dec 2026, Q2 C) ----------
+class AlfMemory:
+    """Right notes go into mem0 word for word (infer=False: no long brain call, so it is quick on the mini PC);
+    the chat looks up the closest ones. Locked areas are never added. Off when the option memory_library is false."""
+
+    def __init__(self):
+        self.m, self.error = None, None
+
+    def start(self):
+        if not options().get("memory_library", True):
+            self.error = "switched off in the settings"
+            return
+        try:
+            os.environ["MEM0_TELEMETRY"] = "False"
+            from mem0 import Memory
+            url = options().get("ollama_url", "http://76e18fb5-ollama:11434")
+            self.m = Memory.from_config({
+                "llm": {"provider": "ollama", "config": {"model": options().get("model", "qwen3.5:4b"), "ollama_base_url": url, "max_tokens": 800}},
+                "embedder": {"provider": "ollama", "config": {"model": options().get("memory_model", "nomic-embed-text"), "ollama_base_url": url, "embedding_dims": 768}},
+                "vector_store": {"provider": "qdrant", "config": {"path": os.path.join(MEMORY_DIR, "qdrant"), "on_disk": True,
+                                                                  "embedding_model_dims": 768, "collection_name": "alf"}},
+                "history_db_path": os.path.join(MEMORY_DIR, "history.db"),
+            })
+            self.sync()
+        except Exception as e:
+            self.m, self.error = None, str(e)[:200]
+            log("memory_failed", error=self.error)
+
+    def sync(self):
+        """Every right note (open areas only) is in the memory once; wrong or locked ones are taken out."""
+        if not self.m:
+            return
+        notes = load(NOTES, [])
+        locked = locked_areas()
+        changed = False
+        for n in notes:
+            want = n["status"] == "right" and n["area"] not in locked
+            if want and not n.get("mem_id"):
+                r = self.m.add([{"role": "user", "content": n["text"]}], user_id="michael", infer=False,
+                               metadata={"note": n["id"], "area": n["area"]})
+                ids = [x.get("id") for x in (r or {}).get("results", []) if x.get("id")]
+                if ids:
+                    n["mem_id"], changed = ids[0], True
+            elif not want and n.get("mem_id"):
+                try:
+                    self.m.delete(n["mem_id"])
+                except Exception:
+                    pass
+                n["mem_id"], changed = None, True
+        if changed:
+            with LOCK:
+                fresh = {x["id"]: x for x in load(NOTES, [])}
+                for n in notes:
+                    if n["id"] in fresh:
+                        fresh[n["id"]]["mem_id"] = n.get("mem_id")
+                save(NOTES, list(fresh.values()))
+        set_status(memory_items=sum(1 for n in notes if n.get("mem_id")))
+
+    def recall(self, text, limit=8):
+        if not self.m:
+            return []
+        try:
+            r = self.m.search(text, filters={"user_id": "michael"}, limit=limit)
+            return [x["memory"] for x in (r or {}).get("results", []) if x.get("memory")]
+        except Exception as e:
+            log("memory_search_failed", error=str(e)[:160])
+            return []
+
+    def report(self):
+        return {"on": bool(self.m), "problem": self.error,
+                "items": load(STATUS, {}).get("memory_items", 0),
+                "model": options().get("memory_model", "nomic-embed-text")}
+
+
+MEMORY = AlfMemory()
+
+
+# ---------- Chat with Alf (the My Alf app's Chat page) ----------
+def chat_with_alf(text):
+    text = str(text or "").strip()[:1000]
+    if not text:
+        return {"error": "nothing to say"}
+    chat = load(CHAT, [])
+    chat.append({"who": "michael", "text": text, "t": stamp()})
+    remembered = MEMORY.recall(text) or [n["text"] for n in load(NOTES, []) if n["status"] == "right"][-20:]
+    latest = [f"- {i['name']}: {i.get('last_value')}{i.get('unit', '')} (at {str(i.get('last_checked') or '')[11:16]})"
+              for i in load(LADDER, []) if i["area"] not in locked_areas() and i.get("last_value") is not None]
+    recent = "\n".join(f"{c['who'].title()}: {c['text']}" for c in chat[-9:-1])
+    prompt = ("You are Alf, a friendly helper who is learning about Michael and his flat in the UK. You can only LOOK at the "
+              "home, never switch or change anything; if he asks you to change something, say kindly that you can only look. "
+              "Answer in plain, short UK English (at most 4 sentences). Never guess: if you do not know, say so and ask him. "
+              "Never talk about his health or money. Only say what is written below: never make up details "
+              "(for example about Milo or where anyone is). The readings are measurements, not settings. "
+              f"It is now {now_uk():%A %d %B, %H:%M} UK time.\n\nWhat you remember about him:\n" + "\n".join("- " + m for m in remembered)
+              + "\n\nLatest readings:\n" + ("\n".join(latest) or "- none yet") + "\n\nThe chat so far:\n" + (recent or "(new chat)")
+              + f"\n\nMichael: {text}\nAlf:")
+    try:
+        answer = ask_alf(prompt, json_mode=False).strip()
+    except Exception as e:
+        answer = "Sorry, my brain didn't answer just then. Please try again in a minute."
+        log("chat_failed", error=str(e)[:160])
+    chat.append({"who": "alf", "text": answer[:2000], "t": stamp(), "speed": LAST_SPEED.get("words_per_second")})
+    with LOCK:
+        save(CHAT, chat[-300:])
+    log("chat", chars=len(text))
+    return {"chat": chat[-60:]}
 
 
 def status_report():
@@ -373,6 +685,9 @@ def status_report():
             "things_alf_can_see": len(ladder),
         },
         "read_only": True,
+        "version": VERSION,
+        "memory": MEMORY.report(),
+        "speed": s.get("last_speed") or {},
     }
 
 
@@ -389,7 +704,7 @@ class Api(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def allowed(self):
-        if self.client_address[0] != INGRESS_IP:
+        if self.client_address[0] not in ALLOWED_IPS:
             self.reply(403, {"error": "only through Home Assistant"})
             return False
         return True
@@ -410,6 +725,12 @@ class Api(BaseHTTPRequestHandler):
             return self.reply(200, load(NOTES, []))
         if path == "/api/questions":
             return self.reply(200, load(QUESTIONS, []))
+        if path == "/api/engine":
+            return self.reply(200, engine_report())
+        if path == "/api/patterns":
+            return self.reply(200, count_patterns(24))
+        if path == "/api/chat":
+            return self.reply(200, {"chat": load(CHAT, [])[-60:]})
         self.reply(404, {"error": "not found"})
 
     def do_POST(self):
@@ -429,6 +750,7 @@ class Api(BaseHTTPRequestHandler):
                         n["status"], n["marked"] = data["mark"], stamp()
                         save(NOTES, notes)
                         log("note_marked", id=n["id"], mark=data["mark"])
+                        threading.Thread(target=MEMORY.sync, daemon=True).start()
                         return self.reply(200, n)
             return self.reply(404, {"error": "no such note"})
         m = re.fullmatch(r"/api/questions/([0-9a-f]{8})", path)
@@ -450,11 +772,14 @@ class Api(BaseHTTPRequestHandler):
                         return self.reply(400, {"error": "answer or skip needed"})
                     save(QUESTIONS, questions)
                     log("question_" + q["status"], id=q["id"])
+                    threading.Thread(target=MEMORY.sync, daemon=True).start()
                     return self.reply(200, q)
             return self.reply(404, {"error": "no such question"})
         if path == "/api/look-now":
             threading.Thread(target=hourly_look, daemon=True).start()
             return self.reply(202, {"started": "look"})
+        if path == "/api/chat":
+            return self.reply(200, chat_with_alf(data.get("text")))
         if path == "/api/learn-now":
             threading.Thread(target=night_learning, daemon=True).start()
             return self.reply(202, {"started": "learning"})
@@ -469,6 +794,9 @@ def scheduler():
             last = s.get("last_hourly")
             if not last or now - datetime.fromisoformat(last) >= timedelta(minutes=60):
                 hourly_look()
+            last_engine = s.get("last_engine")
+            if not last_engine or now - datetime.fromisoformat(last_engine) >= timedelta(minutes=10):
+                engine_tick()
             night = options().get("night_time", "02:30")
             if now.strftime("%H:%M") >= night and (s.get("last_night") or "")[:10] != now.date().isoformat():
                 night_learning()
@@ -480,6 +808,7 @@ def scheduler():
 if __name__ == "__main__":
     first_start()
     set_status(started=stamp(), learning_now="Starting up")
-    log("started", version=env("BUILD_VERSION"))
+    log("started", version=VERSION)
+    threading.Thread(target=MEMORY.start, daemon=True).start()
     threading.Thread(target=scheduler, daemon=True).start()
     ThreadingHTTPServer(("0.0.0.0", 8099), Api).serve_forever()
