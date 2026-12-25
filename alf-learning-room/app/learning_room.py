@@ -59,7 +59,7 @@ NOTES_FOR_FULL_METER = 25      # right notes in an area that fill its "Knows you
 READINGS_KEEP_DAYS = 60
 # Slow, all-day learning (Michael 25 Dec 2026: "let it run constantly but at a slower speed so it's just constantly learning")
 LOOK_EVERY_MIN = 15            # a look round the home every 15 minutes (was every hour)
-STEP_EVERY_MIN = 30            # a small learning step every 30 minutes, day and night; the big 02:30 review stays
+STEP_EVERY_MIN = 15            # a small learning step every 15 minutes, day and night (his B, 25 Dec 2026); the big 02:30 review stays
 STEP_NOTES, STEP_QUESTIONS = 2, 1
 GENTLE_THREADS = 4             # the brain uses at most half of the mini PC's 8 processor parts, so it is slower but gentle
 BUSY_PROCESSOR = 60            # skip a step while the mini PC is busier than this (%), try again next time
@@ -454,7 +454,11 @@ def learn(kind="night", focus=None):
     notes = load(NOTES, [])
     questions = load(QUESTIONS, [])
     waiting = [q for q in questions if q["status"] == "waiting"]
-    known = [n["text"] for n in notes if n["status"] == "right"][-40:]
+    right = [n for n in notes if n["status"] == "right"]
+    # Many device facts now (25 Dec 2026): his own rules always come along, plus a fresh mix from the area being learned.
+    rules = [n["text"] for n in right if n["source"] == "told" and n["area"] in ("likes", "day", "people")][:20]
+    pool = [n["text"] for n in right if n["text"] not in rules and (not (step and focus) or n["area"] == focus)]
+    known = rules + random.sample(pool, min(25, len(pool)))
     unsure = [n["text"] for n in notes if n["status"] == "new"][-20:]
     facts = count_patterns(6 if step else 24, focus if step else None)   # a small step only reads its own area
     summary = [f["text"] for f in facts] or day_summary(focus if step else None)

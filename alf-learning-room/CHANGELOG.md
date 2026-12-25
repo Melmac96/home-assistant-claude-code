@@ -1,4 +1,8 @@
 # Changelog
+## 0.4.3
+- A small learning step every 15 minutes (was 30), Michael 25 Dec 2026.
+- With many device facts taught, each learning step always includes his own rules plus a fresh mix of right notes from the area being learned (was simply the newest 40).
+
 ## 0.4.2
 - Hourly batches (Michael 25 Dec 2026): a device or fact in watch.json or teach.json with a "from" time stays out until that UK time, so new readings arrive a batch each hour.
 - A small learning step now fetches only its own area's history, 40 devices at a time; when there is too much to read at once it starts at a different place each time so nothing is always left out.
