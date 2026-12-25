@@ -1,4 +1,8 @@
 # Changelog
+## 0.4.5
+- His My apps (Michael 25 Dec 2026): Home Assistant sends each app's facts every 15 minutes (look only). New facts become notes Alf knows; a changed fact replaces the old one so he never holds two answers; the next learning step looks at the app that changed. Progress per app (facts in his memory) in the status.
+- Health and money are no longer locked from Alf (his rule: full access to all his apps all the time).
+- Chat memory updates run one at a time.
 ## 0.4.4
 - New facts from his private teach list go into Alf's chat memory at the look that teaches them (before: only when the helper started). Michael 25 Dec 2026.
 - The status page shows the right version number.

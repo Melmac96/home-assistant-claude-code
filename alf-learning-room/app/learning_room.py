@@ -42,7 +42,8 @@ LOG = os.path.join(DATA, "learn-log.jsonl")
 ENGINE = os.path.join(DATA, "engine.jsonl")
 CHAT = os.path.join(DATA, "chat.json")
 MEMORY_DIR = os.path.join(DATA, "memory")
-VERSION = "0.4.4"
+APPS_DIR = os.path.join(DATA, "apps")   # facts from Michael's own My apps, sent in by Home Assistant every 15 min (his yes 25 Dec 2026)
+VERSION = "0.4.5"
 
 AREAS = {
     "day": "You and your day",
@@ -230,6 +231,94 @@ def teach_sync():
     return added
 
 
+# ---------- His My apps (Michael 25 Dec 2026: "I want Alf to have access to all of My Apps") ----------
+# Home Assistant sends each app's facts (POST /api/apps/<app>, look only). Each fact has a key: a new key becomes a right note
+# (source "app"); a changed text retires the old note (status "old") and adds the new one, so Alf never holds two answers;
+# a key that has gone from the app retires its note. Retired notes leave his chat memory and are then dropped.
+def apps_receive(app, data):
+    app = re.sub(r"[^a-z0-9_]", "", str(app).lower())[:20]
+    area = str(data.get("area", ""))
+    if not app or area not in AREAS or not isinstance(data.get("facts"), list):
+        return {"error": "app, area and facts needed"}
+    facts, seen = [], set()
+    for f in data["facts"][:2000]:
+        if isinstance(f, dict):
+            key, text = str(f.get("key", ""))[:120], str(f.get("text", "")).strip()[:400]
+            if key and len(text) >= 8 and key not in seen:
+                seen.add(key)
+                facts.append({"key": key, "text": text})
+    os.makedirs(APPS_DIR, exist_ok=True)
+    save(os.path.join(APPS_DIR, app + ".json"), {"app": app, "name": str(data.get("name", app))[:40], "area": area,
+                                                 "sent": stamp(), "facts": facts,
+                                                 "retire_told": [str(t)[:400] for t in data.get("retire_told", [])][:200]})
+    changed = apps_sync()
+    return {"ok": True, "facts": len(facts), "changed": changed}
+
+
+def apps_sync():
+    """Brings his notes in step with every app file. Returns how many notes were added or retired."""
+    if not os.path.isdir(APPS_DIR):
+        return 0
+    added = retired = 0
+    focus = None
+    with LOCK:
+        notes = load(NOTES, [])
+        info = load(STATUS, {}).get("apps", {})
+        for fn in sorted(os.listdir(APPS_DIR)):
+            if not fn.endswith(".json"):
+                continue
+            a = load(os.path.join(APPS_DIR, fn), {})
+            app, area = a.get("app"), a.get("area")
+            if not app or area not in AREAS:
+                continue
+            want = {f["key"]: f["text"] for f in a.get("facts", [])}
+            have = {}
+            for n in notes:
+                if n.get("source") == "app" and n.get("app") == app and n["status"] == "right":
+                    if n.get("key") in want and n.get("key") not in have and n["text"] == want[n["key"]]:
+                        have[n["key"]] = n
+                    else:                       # changed, gone from the app, or a second copy: retire it
+                        n["status"], n["marked"] = "old", stamp()
+                        retired += 1
+            new = 0
+            for key, text in want.items():
+                if key not in have:
+                    note = new_note(area, text, "app", "right")
+                    note.update(app=app, key=key)
+                    notes.append(note)
+                    new += 1
+            gone = {norm(t) for t in a.get("retire_told", [])}
+            for n in notes:
+                if gone and n.get("source") == "told" and n["status"] == "right" and norm(n["text"]) in gone:
+                    n["status"], n["marked"] = "old", stamp()
+                    retired += 1
+            added += new
+            old = info.get(app, {})
+            info[app] = {"name": a.get("name", app), "area": area, "facts": len(want), "sent": a.get("sent"),
+                         "changed": stamp() if new or not old.get("changed") else old.get("changed")}
+            if new and old:                     # something new or changed in that app: the next learning step looks at it
+                focus = area
+        notes = [n for n in notes if not (n["status"] == "old" and not n.get("mem_id"))]   # already out of his memory
+        save(NOTES, notes)
+    set_status(apps=info, **({"app_focus": focus} if focus else {}))
+    if added or retired:
+        log("apps_synced", added=added, retired=retired)
+    return added + retired
+
+
+def apps_progress():
+    """Per app: how many of its facts are in Alf's memory so far (the progress bars on My Alf)."""
+    info = load(STATUS, {}).get("apps", {})
+    notes = load(NOTES, [])
+    out = {}
+    for app, i in sorted(info.items()):
+        right = [n for n in notes if n.get("source") == "app" and n.get("app") == app and n["status"] == "right"]
+        inmem = sum(1 for n in right if n.get("mem_id"))
+        total = i.get("facts", 0)
+        out[app] = {**i, "in_memory": inmem, "percent": round(100 * inmem / total) if total else 0}
+    return out
+
+
 def first_start():
     if not os.path.exists(LADDER):
         ladder = []
@@ -311,7 +400,7 @@ def hourly_look():
         with open(READINGS, "a") as f:
             for row in rows:
                 f.write(json.dumps(row, ensure_ascii=False) + "\n")
-    if teach_sync():   # Michael 25 Dec 2026 (Q2 B): new told facts reach his chat memory straight away, no restart
+    if teach_sync() + apps_sync():   # Michael 25 Dec 2026 (Q2 B): new told facts reach his chat memory straight away, no restart
         threading.Thread(target=MEMORY.sync, daemon=True).start()
     set_status(last_hourly=stamp(), next_look=(now_uk() + timedelta(minutes=LOOK_EVERY_MIN)).isoformat(timespec="seconds"),
                learning_now="Resting until the next look")
@@ -437,7 +526,11 @@ def learning_step():
         return {"ok": True, "waited": why}
     open_focus = [a for a in FOCUS_ORDER if a not in locked_areas()]
     focus = open_focus[int(s.get("step_count", 0)) % len(open_focus)] if open_focus else None
-    set_status(step_count=int(s.get("step_count", 0)) + 1)
+    if s.get("app_focus") in open_focus:      # an app just changed: look at that first (his ask, 25 Dec 2026)
+        focus = s["app_focus"]
+        set_status(app_focus=None)
+    else:
+        set_status(step_count=int(s.get("step_count", 0)) + 1)
     return learn("step", focus)
 
 
@@ -716,6 +809,7 @@ class AlfMemory:
 
     def __init__(self):
         self.m, self.error = None, None
+        self._busy, self._again = threading.Lock(), False
 
     def start(self):
         if not options().get("memory_library", True):
@@ -738,9 +832,23 @@ class AlfMemory:
             log("memory_failed", error=self.error)
 
     def sync(self):
-        """Every right note (open areas only) is in the memory once; wrong or locked ones are taken out."""
+        """Every right note (open areas only) is in the memory once; wrong or locked ones are taken out.
+        One sync at a time (25 Dec 2026: the My apps send many facts at once); a call while busy runs once more after."""
         if not self.m:
             return
+        if not self._busy.acquire(blocking=False):
+            self._again = True
+            return
+        try:
+            while True:
+                self._again = False
+                self._sync()
+                if not self._again:
+                    break
+        finally:
+            self._busy.release()
+
+    def _sync(self):
         notes = load(NOTES, [])
         locked = locked_areas()
         changed = False
@@ -836,12 +944,14 @@ def status_report():
             "notes_right": sum(1 for n in notes if n["status"] == "right"),
             "notes_to_check": sum(1 for n in notes if n["status"] == "new"),
             "notes_wrong": sum(1 for n in notes if n["status"] == "wrong"),
+            "notes_from_apps": sum(1 for n in notes if n["status"] == "right" and n.get("source") == "app"),
             "questions_waiting": sum(1 for q in questions if q["status"] == "waiting"),
             "things_alf_can_see": len(ladder),
         },
         "read_only": True,
         "version": VERSION,
         "memory": MEMORY.report(),
+        "apps": apps_progress(),
         "speed": s.get("last_speed") or {},
     }
 
@@ -886,6 +996,8 @@ class Api(BaseHTTPRequestHandler):
             return self.reply(200, count_patterns(24))
         if path == "/api/chat":
             return self.reply(200, {"chat": load(CHAT, [])[-60:]})
+        if path == "/api/apps":
+            return self.reply(200, apps_progress())
         self.reply(404, {"error": "not found"})
 
     def do_POST(self):
@@ -930,6 +1042,12 @@ class Api(BaseHTTPRequestHandler):
                     threading.Thread(target=MEMORY.sync, daemon=True).start()
                     return self.reply(200, q)
             return self.reply(404, {"error": "no such question"})
+        m = re.fullmatch(r"/api/apps/([a-z0-9_]{1,20})", path)
+        if m:
+            out = apps_receive(m.group(1), data)
+            if out.get("changed"):
+                threading.Thread(target=MEMORY.sync, daemon=True).start()
+            return self.reply(400 if "error" in out else 200, out)
         if path == "/api/look-now":
             threading.Thread(target=hourly_look, daemon=True).start()
             return self.reply(202, {"started": "look"})

@@ -1,5 +1,5 @@
 name: "Alf Learning Room"
-version: "0.4.4"
+version: "0.4.5"
 slug: "alf-learning-room"
 description: "Alf's private Learning Room: a read-only look at the home, his notes and his questions for Michael."
 url: "https://github.com/Melmac96/home-assistant-claude-code"
@@ -24,9 +24,8 @@ options:
   night_time: "02:30"
   memory_library: true
   memory_model: "nomic-embed-text"
-  locked_areas:
-    - health
-    - money
+  # 25 Dec 2026 (Michael: "full access to all my apps all the time"): nothing is locked from Alf any more
+  locked_areas: []
 schema:
   ollama_url: url
   model: str
