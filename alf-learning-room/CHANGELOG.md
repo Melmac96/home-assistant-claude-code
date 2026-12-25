@@ -1,4 +1,7 @@
 # Changelog
+## 0.4.4
+- New facts from his private teach list go into Alf's chat memory at the look that teaches them (before: only when the helper started). Michael 25 Dec 2026.
+- The status page shows the right version number.
 ## 0.4.3
 - A small learning step every 15 minutes (was 30), Michael 25 Dec 2026.
 - With many device facts taught, each learning step always includes his own rules plus a fresh mix of right notes from the area being learned (was simply the newest 40).

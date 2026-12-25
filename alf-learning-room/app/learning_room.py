@@ -42,7 +42,7 @@ LOG = os.path.join(DATA, "learn-log.jsonl")
 ENGINE = os.path.join(DATA, "engine.jsonl")
 CHAT = os.path.join(DATA, "chat.json")
 MEMORY_DIR = os.path.join(DATA, "memory")
-VERSION = "0.4.0"
+VERSION = "0.4.4"
 
 AREAS = {
     "day": "You and your day",
@@ -311,7 +311,8 @@ def hourly_look():
         with open(READINGS, "a") as f:
             for row in rows:
                 f.write(json.dumps(row, ensure_ascii=False) + "\n")
-    teach_sync()
+    if teach_sync():   # Michael 25 Dec 2026 (Q2 B): new told facts reach his chat memory straight away, no restart
+        threading.Thread(target=MEMORY.sync, daemon=True).start()
     set_status(last_hourly=stamp(), next_look=(now_uk() + timedelta(minutes=LOOK_EVERY_MIN)).isoformat(timespec="seconds"),
                learning_now="Resting until the next look")
     log("hourly_look", kept=len(rows))
