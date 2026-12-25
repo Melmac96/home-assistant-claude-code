@@ -1,4 +1,8 @@
 # Changelog
+## 0.3.0
+- Learns all day, slowly (Michael 25 Dec 2026): a look every 15 minutes, a small learning step every 30 minutes (2 notes and 1 question at most, one area at a time), using at most half the processor; waits while the mini PC is busy or Michael is chatting. The big 02:30 review stays.
+- No near-repeats; never guesses why something happens; areas Alf cannot see yet get a question only.
+
 ## 0.2.0
 - Engine numbers: processor, memory, temperature, disk, brain memory and answer speed, every 10 minutes, kept 7 days.
 - Plain counting: exact on/off times and highs/lows from Home Assistant's own history (read only); the brain only words them.

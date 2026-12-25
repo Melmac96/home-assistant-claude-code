@@ -16,6 +16,7 @@ Data lives in /data (the add-on's own folder, inside Home Assistant backups):
 0.2.0 (25 Dec 2026, Michael's Q2 C): engine numbers, plain counting (code works out the exact times from
 Home Assistant's own history; the brain only puts them into words), the mem0 memory library, and a chat.
 """
+import difflib
 import json
 import os
 import re
@@ -40,7 +41,7 @@ LOG = os.path.join(DATA, "learn-log.jsonl")
 ENGINE = os.path.join(DATA, "engine.jsonl")
 CHAT = os.path.join(DATA, "chat.json")
 MEMORY_DIR = os.path.join(DATA, "memory")
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 
 AREAS = {
     "day": "You and your day",
@@ -55,6 +56,13 @@ AREAS = {
 MAX_WAITING_QUESTIONS = 100
 NOTES_FOR_FULL_METER = 25      # right notes in an area that fill its "Knows you" bar
 READINGS_KEEP_DAYS = 60
+# Slow, all-day learning (Michael 25 Dec 2026: "let it run constantly but at a slower speed so it's just constantly learning")
+LOOK_EVERY_MIN = 15            # a look round the home every 15 minutes (was every hour)
+STEP_EVERY_MIN = 30            # a small learning step every 30 minutes, day and night; the big 02:30 review stays
+STEP_NOTES, STEP_QUESTIONS = 2, 1
+GENTLE_THREADS = 4             # the brain uses at most half of the mini PC's 8 processor parts, so it is slower but gentle
+BUSY_PROCESSOR = 60            # skip a step while the mini PC is busier than this (%), try again next time
+FOCUS_ORDER = ["day", "home", "milo", "devices", "likes", "people"]
 ALLOWED_IPS = {"172.30.32.2", "172.30.32.1"}   # only Home Assistant (its ingress, and the My Alf app's my_alf part) may talk to the API
 
 LOCK = threading.Lock()
@@ -225,7 +233,8 @@ def hourly_look():
         with open(READINGS, "a") as f:
             for row in rows:
                 f.write(json.dumps(row, ensure_ascii=False) + "\n")
-    set_status(last_hourly=stamp(), learning_now="Resting until the next look")
+    set_status(last_hourly=stamp(), next_look=(now_uk() + timedelta(minutes=LOOK_EVERY_MIN)).isoformat(timespec="seconds"),
+               learning_now="Resting until the next look")
     log("hourly_look", kept=len(rows))
 
 
@@ -292,7 +301,12 @@ def norm(text):
     return re.sub(r"[^a-z0-9 ]", "", text.lower()).strip()
 
 
-def ask_alf(prompt, json_mode=True):
+def too_alike(text, seen):
+    t = norm(text)
+    return t in seen or any(difflib.SequenceMatcher(None, t, x).ratio() > 0.7 for x in seen)
+
+
+def ask_alf(prompt, json_mode=True, gentle=False):
     opts = options()
     req_body = {
         "model": opts.get("model", "qwen3.5:4b"),
@@ -300,6 +314,8 @@ def ask_alf(prompt, json_mode=True):
         "stream": False, "think": False,
         "options": {"temperature": 0.4, "num_ctx": 8192}, "keep_alive": "5m",
     }
+    if gentle:
+        req_body["options"]["num_thread"] = GENTLE_THREADS
     if json_mode:
         req_body["format"] = "json"
     body = json.dumps(req_body).encode()
@@ -322,7 +338,37 @@ def ask_alf(prompt, json_mode=True):
 
 
 def night_learning():
-    set_status(learning_now="Thinking about today and writing notes")
+    return learn("night")
+
+
+def learning_step():
+    """A small learning step (every STEP_EVERY_MIN minutes): one area at a time, last 6 hours, gentle on the processor."""
+    s = load(STATUS, {})
+    try:
+        cpu = float(HA.get_state(SYSTEM_READINGS["processor"]).get("state"))
+    except Exception:
+        cpu = 0.0
+    chat = load(CHAT, [])
+    chatting = chat and now_uk() - datetime.fromisoformat(chat[-1]["t"]) < timedelta(minutes=5)
+    if cpu > BUSY_PROCESSOR or chatting:
+        why = "you were chatting" if chatting else f"the mini PC was busy ({cpu:.0f}%)"
+        set_status(last_step=stamp(), last_step_result=f"Waited: {why}", next_step=_next_step())
+        log("step_waited", cpu=cpu, chatting=bool(chatting))
+        return {"ok": True, "waited": why}
+    open_focus = [a for a in FOCUS_ORDER if a not in locked_areas()]
+    focus = open_focus[int(s.get("step_count", 0)) % len(open_focus)] if open_focus else None
+    set_status(step_count=int(s.get("step_count", 0)) + 1)
+    return learn("step", focus)
+
+
+def _next_step():
+    return (now_uk() + timedelta(minutes=STEP_EVERY_MIN)).isoformat(timespec="seconds")
+
+
+def learn(kind="night", focus=None):
+    step = kind == "step"
+    set_status(learning_now=(f"Learning a little about {AREAS[focus].lower()}" if step and focus
+                             else "Thinking about today and writing notes"))
     started = time.time()
     locked = locked_areas()
     open_areas = {k: v for k, v in AREAS.items() if k not in locked}
@@ -331,50 +377,65 @@ def night_learning():
     waiting = [q for q in questions if q["status"] == "waiting"]
     known = [n["text"] for n in notes if n["status"] == "right"][-40:]
     unsure = [n["text"] for n in notes if n["status"] == "new"][-20:]
-    facts = count_patterns(24)
+    facts = count_patterns(6 if step else 24)
     summary = [f["text"] for f in facts] or day_summary()
     hours = len({r["t"][:13] for r in readings_since(24)})
-    if not facts and hours < 6:  # too little to learn from yet (e.g. the first day)
+    if not step and not facts and hours < 6:  # too little to learn from yet (e.g. the first day)
         set_status(last_night=stamp(), learning_now="Resting until the next look",
                    last_night_result=f"Skipped: only {hours} hours of readings so far")
         log("night_skipped", hours=hours)
         return {"ok": True, "skipped": hours}
     room = MAX_WAITING_QUESTIONS - len(waiting)
+    max_notes, max_q = (STEP_NOTES, STEP_QUESTIONS) if step else (5, 5)
+    can_see = {i["area"] for i in load(LADDER, [])}
+    blind = step and focus and focus not in can_see   # no readings for this area yet: only ask him, never invent a note
+    if blind:
+        max_notes, summary = 0, []
+    hours_back = 6 if step else 24
     prompt = (
         "You are Alf, learning about Michael and his flat in the UK so you can help him. "
         "Write in plain, short, friendly UK English.\n\n"
         "What you already know (Michael said these are right):\n" + "\n".join("- " + t for t in known) + "\n\n"
         "Notes you wrote that Michael has not checked yet:\n" + ("\n".join("- " + t for t in unsure) or "- none") + "\n\n"
         "Questions already waiting for Michael:\n" + ("\n".join("- " + q["text"] for q in waiting[-30:]) or "- none") + "\n\n"
-        "Facts worked out by code from his home's own history, last 24 hours, UK time. These times are EXACT: use them "
-        "as they are. 'already ... at the start' means it was like that before the 24 hours began, NOT that it changed then:\n"
+        f"Facts worked out by code from his home's own history, last {hours_back} hours, UK time. These times are EXACT: use them "
+        f"as they are. 'already ... at the start' means it was like that before the {hours_back} hours began, NOT that it changed then:\n"
         + ("\n".join("- " + t for t in summary) or "- none yet") + "\n\n"
-        "Task: write up to 5 NEW notes you can learn from these readings (patterns, not single numbers), and up to "
-        f"{min(5, max(room, 0))} NEW short questions for Michael that would help you know him and his home better. "
-        "Never repeat a note or question above. Never guess facts you cannot see. "
+        f"Task: write up to {max_notes} NEW notes you can learn from these readings (patterns, not single numbers), and up to "
+        f"{min(max_q, max(room, 0))} NEW short questions for Michael that would help you know him and his home better. "
+        + (f"This time think only about the area '{focus}' ({AREAS[focus]}). " if step and focus else "")
+        + (f"You have NO readings about '{focus}', so write no notes; ask about it without linking it to the readings. "
+           if blind else "") +
+        "Never repeat a note or question above, not even in new words. Never guess facts you cannot see. "
+        "Never guess WHY something happens (the heating switches itself on and off by its own schedule): write what the "
+        "readings show, or ask Michael why. "
         "Only use these areas: " + ", ".join(f"{k} ({v})" for k, v in open_areas.items()) + ". "
         "Never write about his health or money. "
         'Answer only with JSON: {"notes":[{"area":"home","text":"..."}],"questions":[{"area":"day","text":"..."}]}'
     )
     try:
-        answer = ask_alf(prompt)
+        answer = ask_alf(prompt, gentle=step)
     except Exception as e:
-        set_status(learning_now="Resting (last night's learning failed, will try again tomorrow)")
-        log("night_failed", error=str(e)[:200])
+        if step:
+            set_status(learning_now="Resting until the next step", last_step=stamp(), next_step=_next_step(),
+                       last_step_result="My brain didn't answer, I'll try again next time")
+        else:
+            set_status(learning_now="Resting (last night's learning failed, will try again tomorrow)")
+        log(kind + "_failed", error=str(e)[:200])
         return {"ok": False, "error": str(e)[:200]}
     seen = {norm(n["text"]) for n in notes} | {norm(q["text"]) for q in questions}
     added_notes, added_questions = 0, 0
-    for item in (answer.get("notes") or [])[:5]:
+    for item in (answer.get("notes") or [])[:max_notes]:
         area, text = str(item.get("area", "")), str(item.get("text", "")).strip()
-        if area in open_areas and 8 <= len(text) <= 300 and norm(text) not in seen:
+        if area in open_areas and 8 <= len(text) <= 300 and not too_alike(text, seen):
             notes.append(new_note(area, text, "alf"))
             seen.add(norm(text))
             added_notes += 1
-    for item in (answer.get("questions") or [])[:5]:
+    for item in (answer.get("questions") or [])[:max_q]:
         area, text = str(item.get("area", "")), str(item.get("text", "")).strip()
         if room <= 0:
             break
-        if area in open_areas and 8 <= len(text) <= 300 and norm(text) not in seen:
+        if area in open_areas and 8 <= len(text) <= 300 and not too_alike(text, seen):
             questions.append({"id": uuid.uuid4().hex[:8], "area": area, "text": text, "created": stamp(),
                               "status": "waiting", "answer": None, "answered": None})
             seen.add(norm(text))
@@ -384,8 +445,13 @@ def night_learning():
         save(NOTES, notes)
         save(QUESTIONS, questions)
     secs = round(time.time() - started)
-    set_status(last_night=stamp(), learning_now="Resting until the next look",
-               last_night_result=f"{added_notes} notes and {added_questions} questions in {secs} seconds")
+    result = f"{added_notes} notes and {added_questions} questions in {secs} seconds"
+    if step:
+        set_status(last_step=stamp(), next_step=_next_step(), learning_now="Resting until the next step",
+                   last_step_result=result + (f" ({AREAS[focus]})" if focus else ""))
+        log("learning_step", focus=focus, notes=added_notes, questions=added_questions, seconds=secs)
+        return {"ok": True, "notes": added_notes, "questions": added_questions, "seconds": secs}
+    set_status(last_night=stamp(), learning_now="Resting until the next look", last_night_result=result)
     log("night_learning", notes=added_notes, questions=added_questions, seconds=secs)
     trim_readings()
     trim_engine()
@@ -792,7 +858,7 @@ def scheduler():
             s = load(STATUS, {})
             now = now_uk()
             last = s.get("last_hourly")
-            if not last or now - datetime.fromisoformat(last) >= timedelta(minutes=60):
+            if not last or now - datetime.fromisoformat(last) >= timedelta(minutes=LOOK_EVERY_MIN):
                 hourly_look()
             last_engine = s.get("last_engine")
             if not last_engine or now - datetime.fromisoformat(last_engine) >= timedelta(minutes=10):
@@ -800,6 +866,9 @@ def scheduler():
             night = options().get("night_time", "02:30")
             if now.strftime("%H:%M") >= night and (s.get("last_night") or "")[:10] != now.date().isoformat():
                 night_learning()
+            last_step = s.get("last_step")
+            if not last_step or now - datetime.fromisoformat(last_step) >= timedelta(minutes=STEP_EVERY_MIN):
+                learning_step()
         except Exception as e:
             log("scheduler_error", error=str(e)[:200])
         time.sleep(30)
