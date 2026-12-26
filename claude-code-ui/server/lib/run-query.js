@@ -174,6 +174,7 @@ async function runQueryInner(ws, { text, permissionMode, model, effort, add, aut
     for (const c of connections) if (c !== ws) send(c, { type: 'user', text, chat: slotNow().id });
     slotNow().asks = false;   // my77
     log('INFO', `prompt queued into backgrounded run (waiting on ${runtime.backgroundTasks.size} task(s)): promptLen=${text.length}`);
+    runtime.activeRun.reopen?.();   // my204: count it as a running turn until its own answer
     const fm0 = freeModelOverride(); if (fm0) model = fm0;   // my17
     if (model && model !== runtime.activeRun.model) {
       runtime.activeRun.model = model;
@@ -404,6 +405,23 @@ async function runQueryInner(ws, { text, permissionMode, model, effort, add, aut
   let runPhase = 'turn';
   let backgroundHeartbeatTicks = 0;
   let backgroundSince = 0;   // my115
+  // my204 (Michael A, 26 Dec 2026): a message queued while only a background task is left starts a NEW turn in this
+  // run. Before, resultSeen stayed true and the phase 'background', so that task finishing closed the run part-way through
+  // the new turn, and his next message could not be added, so it aborted the turn (Claude Code then wrote its own
+  // "No response requested."). reopen() makes it a running turn again until its own result. If no real work starts
+  // within 60 s (the message was folded into a turn already answered), it goes back to how it was.
+  runtime.activeRun.reopen = () => {
+    const arun = runtime.activeRun;
+    if (!arun || arun.channel !== channel) return;
+    resultSeen = false; runPhase = 'turn'; arun.phase = 'turn';
+    if (arun.waitTimer) clearTimeout(arun.waitTimer);
+    arun.waitTimer = setTimeout(() => {
+      arun.waitTimer = null;
+      if (runtime.activeRun !== arun || resultSeen) return;
+      resultSeen = true;
+      maybeEndRun();
+    }, 60000);
+  };
 
   const syncBackgroundTasks = (tasks) => {
     const next = new Map();

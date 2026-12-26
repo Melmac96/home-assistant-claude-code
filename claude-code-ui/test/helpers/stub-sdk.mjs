@@ -186,7 +186,13 @@ export function query({ prompt, options = {} }) {
     for (const step of run.steps || []) {
       if (signal?.aborted) return;
 
-      if (step.sleep) {
+      if (step.awaitInput) {
+        // my204: wait here for the next message the server pushes into this still-open run, then go on
+        // with the script (a queued prompt starting a new turn mid-script).
+        const r = it ? await it.next() : { done: true };
+        if (!r.done) record({ kind: 'input', sessionId, text: r.value?.message?.content });
+
+      } else if (step.sleep) {
         await new Promise((r) => setTimeout(r, step.sleep));
 
       } else if (step.throw) {

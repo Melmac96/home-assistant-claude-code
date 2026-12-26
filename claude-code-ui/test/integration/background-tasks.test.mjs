@@ -156,6 +156,55 @@ describe('a prompt sent while a background task is still finishing', () => {
   });
 });
 
+// my204 (Michael A, 26 Dec 2026): what cut Claude off 3 times on 26 Dec. A message queued into a backgrounded run
+// starts a new turn; the background task then finished part-way through that turn, the run was closed, and his next
+// message aborted it. Now the queued message reopens the turn: the task ending must not close the run, and the next
+// message must be added into the running turn, never abort it.
+describe('a background task finishing while a queued message is being answered', () => {
+  let h;
+  before(async () => {
+    h = await startServer({
+      scenario: {
+        runs: [{
+          steps: [
+            { emit: { type: 'system', subtype: 'background_tasks_changed',
+              tasks: [{ task_id: 'bg4', task_type: 'local_bash', description: 'Router watcher' }] } },
+            { text: 'spawned' },
+            { emit: { type: 'result', subtype: 'success', total_cost_usd: 0.01, num_turns: 1, usage } },
+            { awaitInput: true },
+            { text: 'working on your message' },
+            { emit: { type: 'system', subtype: 'background_tasks_changed', tasks: [] } },
+            { sleep: 300 },
+            { awaitInput: true },
+            { text: 'done' },
+            { emit: { type: 'result', subtype: 'success', total_cost_usd: 0.01, num_turns: 1, usage } },
+          ],
+          noResult: true,
+        }],
+      },
+    });
+  });
+  after(async () => { await h.stop(); });
+
+  test('keeps the run open and adds his next message instead of aborting', async () => {
+    const c = await h.connect();
+    await c.waitFor('history');
+    c.send({ type: 'prompt', text: 'go', permissionMode: 'bypass' });
+    await c.waitFor((m) => m.type === 'background_tasks' && m.tasks.length === 1);
+    await c.waitFor('result');
+
+    c.send({ type: 'prompt', text: 'first', permissionMode: 'bypass' });
+    await h.waitForRecord((r) => r.kind === 'input' && r.text === 'first');
+    await c.waitFor((m) => m.type === 'background_tasks' && m.tasks.length === 0);
+    await new Promise((r) => setTimeout(r, 100));
+
+    c.send({ type: 'prompt', text: 'second', permissionMode: 'bypass' });
+    await h.waitForRecord((r) => r.kind === 'input' && typeof r.text === 'string' && r.text.startsWith('second'));
+    assert.equal(h.records('query').length, 1, 'the running turn must not be aborted and restarted');
+    assert.equal(c.all('aborted').length, 0);
+  });
+});
+
 describe('a task-notification or handback report arriving live', () => {
   let h;
   before(async () => {
