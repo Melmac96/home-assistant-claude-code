@@ -1,4 +1,7 @@
 # Changelog
+## 0.11.5
+- Every 4th thing Michael says, Alf gets a short reminder (stay short, British English, UK time, no guessed numbers, one catchphrase at most). Gemini's tip; in a 12-turn test it halved repeated catchphrases.
+
 ## 0.11.4
 - Status shows the right version.
 

@@ -51,7 +51,7 @@ MEMORY_DIR = os.path.join(DATA, "memory")
 NORMALS = os.path.join(DATA, "normals.json")   # 0.7.0: each reading's normal range for each hour of the day
 UNUSUAL = os.path.join(DATA, "unusual.json")   # 0.7.0: readings outside their normal range, and what Claude said about each
 APPS_DIR = os.path.join(DATA, "apps")   # facts from Michael's own My apps, sent in by Home Assistant every 15 min (his yes 25 Dec 2026)
-VERSION = "0.11.4"
+VERSION = "0.11.5"
 
 AREAS = {
     "day": "You and your day",
@@ -1995,6 +1995,9 @@ def chat_with_alf(text):
                   + "\n\nLatest readings:\n" + ("\n".join(latest) or "- none yet") + found_part + past_part + book_part
                   + "\n\nThe chat so far:\n" + (recent or "(new chat)")
                   + f"\n\nIt is now {now_uk():%A %d %B, %H:%M} UK time.\n\nMichael: {text}\nAlf:")
+        if sum(c["who"] == "michael" for c in chat) % 4 == 0:
+            # 0.11.5 (Gemini's tip, drift test 26 Dec 2026: same catchphrase in a row 6 -> 1, 'kill me' openings 9 -> 4)
+            prompt += "\n[Stay short, British English, UK time, no guessed numbers, one catchphrase at most]"
     else:
         system = ""
         prompt = ("You are Alf, a friendly helper who is learning about Michael and his flat in the UK. You can only LOOK at the "
