@@ -1,4 +1,6 @@
 # Changelog
+## 0.6.1
+- Facts from the chat are steadier: worked examples, a second "did he really say this?" check, and every number or name in a fact must be in his own words (the first live run wrote 'likes the heating at 21°C' when he never said 21).
 ## 0.6.0
 - Alf's bigger memory, step 1: the laptop brain pulls new facts out of what Michael says in the chat (up to 5 a message, health/money and other locked areas left out). Each one goes on his "to check" list as a chat note, so nothing reaches Alf's memory until he marks it right. Already-known or marked-wrong facts are left out. Laptop only: lines said while it is off wait until it is back.
 ## 0.5.2

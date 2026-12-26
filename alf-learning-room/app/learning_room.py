@@ -46,7 +46,7 @@ ENGINE = os.path.join(DATA, "engine.jsonl")
 CHAT = os.path.join(DATA, "chat.json")
 MEMORY_DIR = os.path.join(DATA, "memory")
 APPS_DIR = os.path.join(DATA, "apps")   # facts from Michael's own My apps, sent in by Home Assistant every 15 min (his yes 25 Dec 2026)
-VERSION = "0.6.0"
+VERSION = "0.6.1"
 
 AREAS = {
     "day": "You and your day",
@@ -563,10 +563,10 @@ def character():
         return ""
 
 
-def ask_alf(prompt, json_mode=True, gentle=False, system="", place_now=None):
+def ask_alf(prompt, json_mode=True, gentle=False, system="", place_now=None, temp=0.4):
     place, url, model = place_now or brain_place()
     try:
-        return _ask_alf(prompt, json_mode, gentle, place, url, model, system)
+        return _ask_alf(prompt, json_mode, gentle, place, url, model, system, temp)
     except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as e:
         if place != "laptop":
             raise
@@ -574,16 +574,16 @@ def ask_alf(prompt, json_mode=True, gentle=False, system="", place_now=None):
         LAPTOP_SEEN.update({"t": time.time(), "up": False})
         opts = options()
         return _ask_alf(prompt, json_mode, gentle, "mini PC", opts.get("ollama_url", "http://76e18fb5-ollama:11434"),
-                        opts.get("model", "qwen3.5:4b"), system)
+                        opts.get("model", "qwen3.5:4b"), system, temp)
 
 
-def _ask_alf(prompt, json_mode, gentle, place, url, model, system=""):
+def _ask_alf(prompt, json_mode, gentle, place, url, model, system="", temp=0.4):
     messages = ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": prompt}]
     req_body = {
         "model": model,
         "messages": messages,
         "stream": False, "think": False,
-        "options": {"temperature": 0.4, "num_ctx": 8192}, "keep_alive": "5m",
+        "options": {"temperature": temp, "num_ctx": 8192}, "keep_alive": "5m",
     }
     if gentle and place == "mini PC":
         req_body["options"]["num_thread"] = GENTLE_THREADS
@@ -1113,6 +1113,19 @@ def chat_facts():
         CHAT_FACTS_BUSY.release()
 
 
+def in_his_words(fact, said):
+    """Every number and every name in the fact must be in what Michael said (26 Dec 2026, first live run: the brain wrote
+    'likes the heating at 21°C' when he never said 21)."""
+    words = set(re.findall(r"[a-z0-9]+", said.lower()))
+    for num in re.findall(r"\d+", fact):
+        if num not in words:
+            return False
+    for name in re.findall(r"(?<![.!?]\s)(?<!^)\b([A-Z][a-z]+)", fact):
+        if name.lower() not in words and name not in ("Michael", "Milo", "Alf", "I"):
+            return False
+    return True
+
+
 def _chat_facts():
     chat = load(CHAT, [])
     todo = [i for i, c in enumerate(chat) if c.get("who") == "michael" and not c.get("facts")]
@@ -1135,24 +1148,37 @@ def _chat_facts():
             "Pull out NEW facts that Michael himself says about him, his home, his devices, Milo (his Jack Russell), "
             "his day, the people in his life or what he likes. Rules: (1) Only what MICHAEL says in his last message, never "
             "what Alf said. (2) Only facts that stay true for a while (a habit, a like, a device, a person, a room); not "
-            "greetings, questions, thanks, jokes or what he wants Alf to do right now. (3) Write each fact as one short plain "
+            "greetings, questions, thanks, jokes, what he wants Alf to do, or what he says about Alf. (3) Write each fact as one short plain "
             "sentence about Michael, for example 'Michael likes the heating at 20 degrees'. (4) Never guess or add anything he "
             "did not say: keep to his own words (do not turn something into a like unless he says he likes it). (5) If there is nothing, give an empty list. "
             + lock_line() + "Only use these areas: " + ", ".join(f"{k} ({v})" for k, v in open_areas.items()) + ". "
             + "(6) A one-off thing that only happened today is not a fact. "
+            + "Examples: 'Can you turn the lamp on?' gives no fact. 'You keep learning, Alf' gives no fact (it is about Alf). "
+            "'It's warm enough' gives no fact. 'My sister Karen rings me every Sunday' gives 'Michael's sister Karen rings him "
+            "every Sunday' (area people). 'Milo always sleeps on the sofa after breakfast' gives that fact (area milo). "
             + (f"\n\nAlf had just said (only to understand his words, take no facts from it): {before}" if before else "")
             + f"\n\nMichael's message (take facts only from this): {chat[i]['text']}\n\n"
             'Answer only with JSON: {"facts":[{"area":"likes","text":"..."}]}')
         try:
-            answer = ask_alf(prompt, place_now=here)
+            answer = ask_alf(prompt, place_now=here, temp=0.1)
+            cands = [f for f in (answer.get("facts") or [])[:CHAT_FACTS_MAX] if isinstance(f, dict)] if isinstance(answer, dict) else []
+            if cands:         # second look: did he really say each one? (26 Dec test: 'Can you turn the lamp on?' became a like)
+                check = ask_alf(
+                    f"Michael said: {chat[i]['text']}\n\nFor each sentence below, answer true only if Michael clearly says it "
+                    "himself about him, his home, Milo, his day or people he knows, and it stays true for a while; false if it is a "
+                    "request, about Alf, a one-off, or adds anything he did not say.\n"
+                    + "\n".join(f"{n + 1}. {str(f.get('text', ''))}" for n, f in enumerate(cands))
+                    + '\n\nAnswer only with JSON: {"true":[1,2]} listing the numbers that are true.', place_now=here, temp=0.0)
+                ok = {int(x) for x in (check.get("true") or []) if str(x).isdigit()} if isinstance(check, dict) else set()
+                cands = [f for n, f in enumerate(cands) if n + 1 in ok]
         except Exception as e:
             log("chat_facts_failed", error=str(e)[:200])
             return            # try again on the next pass (the lines stay not looked at)
         if here[0] != brain_place()[0]:
             return            # the laptop went off part-way: answer may have come from the small brain, try again later
-        for f in (answer.get("facts") or [])[:CHAT_FACTS_MAX] if isinstance(answer, dict) else []:
+        for f in cands:
             area, text = str(f.get("area", "")).strip(), str(f.get("text", "")).strip()
-            if area in open_areas and 8 <= len(text) <= 300:
+            if area in open_areas and 8 <= len(text) <= 300 and in_his_words(text, chat[i]["text"]):
                 found.append((area, text, chat[i]["t"]))
     with LOCK:
         notes = load(NOTES, [])
