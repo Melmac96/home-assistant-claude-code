@@ -1,4 +1,8 @@
 # Changelog
+## 0.4.6
+- Michael 26 Dec 2026 (he marked 23 notes wrong in one morning): every learning step now shows Alf the notes Michael marked wrong, with "never say these again", plus six simple rules (one event is not a pattern, an unchanged reading means nothing happened, check the order of times, check against what Michael told you, use the real room names, no questions built on unchecked notes).
+- A new note that means the same as a wrong note is left out; so is a question built on one (meaning measured by the memory model).
+- Alf only brings a note once he has seen it on 2 different days; until then it waits in held.json (kept 7 days).
 ## 0.4.5
 - His My apps (Michael 25 Dec 2026): Home Assistant sends each app's facts every 15 minutes (look only). New facts become notes Alf knows; a changed fact replaces the old one so he never holds two answers; the next learning step looks at the app that changed. Progress per app (facts in his memory) in the status.
 - Health and money are no longer locked from Alf (his rule: full access to all his apps all the time).

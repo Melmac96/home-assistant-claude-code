@@ -37,13 +37,14 @@ LADDER = os.path.join(DATA, "ladder.json")
 READINGS = os.path.join(DATA, "readings.jsonl")
 NOTES = os.path.join(DATA, "notes.json")
 QUESTIONS = os.path.join(DATA, "questions.json")
+HELD = os.path.join(DATA, "held.json")   # notes seen on one day only, kept back until seen again on another day
 STATUS = os.path.join(DATA, "status.json")
 LOG = os.path.join(DATA, "learn-log.jsonl")
 ENGINE = os.path.join(DATA, "engine.jsonl")
 CHAT = os.path.join(DATA, "chat.json")
 MEMORY_DIR = os.path.join(DATA, "memory")
 APPS_DIR = os.path.join(DATA, "apps")   # facts from Michael's own My apps, sent in by Home Assistant every 15 min (his yes 25 Dec 2026)
-VERSION = "0.4.5"
+VERSION = "0.4.6"
 
 AREAS = {
     "day": "You and your day",
@@ -62,6 +63,11 @@ READINGS_KEEP_DAYS = 60
 LOOK_EVERY_MIN = 15            # a look round the home every 15 minutes (was every hour)
 STEP_EVERY_MIN = 15            # a small learning step every 15 minutes, day and night (his B, 25 Dec 2026); the big 02:30 review stays
 STEP_NOTES, STEP_QUESTIONS = 2, 1
+# Michael 26 Dec 2026 (his A, after marking 23 notes wrong in one morning): never repeat a wrong note, and only bring
+# a note once it was seen on 2 different days. Same meaning = memory-model likeness at or above these levels
+# (measured on his real notes: true repeats 0.96-0.99, same topic but a different claim 0.92-0.95).
+SAME_AS_WRONG, SAME_NOTE, QUESTION_ON_WRONG = 0.96, 0.95, 0.90
+HELD_KEEP_DAYS = 7
 GENTLE_THREADS = 4             # the brain uses at most half of the mini PC's 8 processor parts, so it is slower but gentle
 BUSY_PROCESSOR = 60            # skip a step while the mini PC is busier than this (%), try again next time
 FOCUS_ORDER = ["day", "home", "health", "milo", "money", "devices", "likes", "people"]   # locked ones are skipped
@@ -475,6 +481,32 @@ def too_alike(text, seen):
     return t in seen or any(difflib.SequenceMatcher(None, t, x).ratio() > 0.7 for x in seen)
 
 
+def embed(texts):
+    """Meaning of each text from the memory model (nomic-embed-text); None if it is not there."""
+    if not texts:
+        return []
+    try:
+        body = json.dumps({"model": options().get("memory_model", "nomic-embed-text"),
+                           "input": ["clustering: " + t for t in texts]}).encode()
+        req = urllib.request.Request(options().get("ollama_url", "http://76e18fb5-ollama:11434").rstrip("/") + "/api/embed",
+                                     data=body, method="POST", headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=120) as r:
+            return json.load(r)["embeddings"]
+    except Exception as e:
+        log("embed_failed", error=str(e)[:200])
+        return None
+
+
+def likeness(a, b):
+    top = sum(x * y for x, y in zip(a, b))
+    size = (sum(x * x for x in a) * sum(y * y for y in b)) ** 0.5
+    return top / size if size else 0.0
+
+
+def most_like(vec, vecs):
+    return max((likeness(vec, v) for v in vecs), default=0.0)
+
+
 def ask_alf(prompt, json_mode=True, gentle=False):
     opts = options()
     req_body = {
@@ -554,6 +586,9 @@ def learn(kind="night", focus=None):
     pool = [n["text"] for n in right if n["text"] not in rules and (not (step and focus) or n["area"] == focus)]
     known = rules + random.sample(pool, min(25, len(pool)))
     unsure = [n["text"] for n in notes if n["status"] == "new"][-20:]
+    wrong_all = [n for n in notes if n["status"] == "wrong"]
+    wrong = [n["text"] for n in wrong_all if not (step and focus) or n["area"] == focus][-25:]
+    wrong += [n["text"] for n in wrong_all[-10:] if n["text"] not in wrong]
     facts = count_patterns(6 if step else 24, focus if step else None)   # a small step only reads its own area
     summary = [f["text"] for f in facts] or day_summary(focus if step else None)
     if len("\n".join(summary)) > SUMMARY_MAX_CHARS:   # too many to read at once: start somewhere new each time
@@ -578,6 +613,8 @@ def learn(kind="night", focus=None):
         "You are Alf, learning about Michael and his flat in the UK so you can help him. "
         "Write in plain, short, friendly UK English.\n\n"
         "What you already know (Michael said these are right):\n" + "\n".join("- " + t for t in known) + "\n\n"
+        "Notes Michael marked WRONG. Never write these again, not in new words and not with new numbers, and never ask a "
+        "question built on them:\n" + ("\n".join("- " + t for t in wrong) or "- none") + "\n\n"
         "Notes you wrote that Michael has not checked yet:\n" + ("\n".join("- " + t for t in unsure) or "- none") + "\n\n"
         "Questions already waiting for Michael:\n" + ("\n".join("- " + q["text"] for q in waiting[-30:]) or "- none") + "\n\n"
         f"Facts worked out by code from his home's own history, last {hours_back} hours, UK time. These times are EXACT: use them "
@@ -589,6 +626,13 @@ def learn(kind="night", focus=None):
         + (f"You have NO readings about '{focus}', so write no notes; ask about it without linking it to the readings. "
            if blind else "") +
         "Never repeat a note or question above, not even in new words. Never guess facts you cannot see. "
+        "Rules for every note: (1) ONE event is not a pattern: only write about something that happens again and again. "
+        "(2) A reading that stays the same means nothing happened: it does NOT mean something went on for hours "
+        "(a water or food count that has not changed is NOT drinking or eating). (3) Check the order of the times: a thing "
+        "cannot be caused by something that happened after it. (4) Check every note against what Michael told you above "
+        "(his routine, his rooms, Milo, his devices); if it does not fit, do not write it. (5) Use room and device names "
+        "exactly as they are in the readings. (6) Only ask questions about the readings or what he told you, never about a "
+        "note he has not marked right. "
         "Never guess WHY something happens (the heating switches itself on and off by its own schedule): write what the "
         "readings show, or ask Michael why. "
         "Only use these areas: " + ", ".join(f"{k} ({v})" for k, v in open_areas.items()) + ". "
@@ -606,28 +650,64 @@ def learn(kind="night", focus=None):
         log(kind + "_failed", error=str(e)[:200])
         return {"ok": False, "error": str(e)[:200]}
     seen = {norm(n["text"]) for n in notes} | {norm(q["text"]) for q in questions}
-    added_notes, added_questions = 0, 0
-    for item in (answer.get("notes") or [])[:max_notes]:
-        area, text = str(item.get("area", "")), str(item.get("text", "")).strip()
-        if area in open_areas and 8 <= len(text) <= 300 and not too_alike(text, seen):
-            notes.append(new_note(area, text, "alf"))
-            seen.add(norm(text))
+    today = now_uk().date().isoformat()
+    held = [h for h in load(HELD, []) if now_uk() - datetime.fromisoformat(h["created"]) < timedelta(days=HELD_KEEP_DAYS)]
+    cands = [(str(i.get("area", "")), str(i.get("text", "")).strip()) for i in (answer.get("notes") or [])[:max_notes]]
+    cands = [(a, t) for a, t in cands if a in open_areas and 8 <= len(t) <= 300 and not too_alike(t, seen)]
+    qcands = [(str(i.get("area", "")), str(i.get("text", "")).strip()) for i in (answer.get("questions") or [])[:max_q]]
+    qcands = [(a, t) for a, t in qcands if a in open_areas and 8 <= len(t) <= 300 and not too_alike(t, seen)]
+    wrong_texts = [n["text"] for n in wrong_all]
+    vecs = embed(wrong_texts + [h["text"] for h in held] + [t for _, t in cands] + [t for _, t in qcands])
+    if vecs is None:   # memory model not there: hold every note, ask no questions this time (never risk a repeat)
+        wv, hv, cv, qv = [], [], [None] * len(cands), []
+        qcands = []
+    else:
+        a, b, c = len(wrong_texts), len(wrong_texts) + len(held), len(wrong_texts) + len(held) + len(cands)
+        wv, hv, cv, qv = vecs[:a], vecs[a:b], vecs[b:c], vecs[c:]
+    added_notes, added_questions, dropped, kept_back = 0, 0, 0, 0
+    for (area, text), v in zip(cands, cv):
+        if v is not None and most_like(v, wv) >= SAME_AS_WRONG:
+            dropped += 1           # he already said this is wrong
+            continue
+        match = None
+        if v is not None:
+            for h, hvec in zip(held, hv):
+                if h["created"][:10] != today and likeness(v, hvec) >= SAME_NOTE:
+                    match = h
+                    break
+        if match:                  # seen on 2 different days: now he may check it (the earlier wording, first seen)
+            notes.append(new_note(match["area"], match["text"], "alf"))
+            held.remove(match)
+            seen.add(norm(match["text"]))
             added_notes += 1
-    for item in (answer.get("questions") or [])[:max_q]:
-        area, text = str(item.get("area", "")), str(item.get("text", "")).strip()
+        elif v is not None and any(h["created"][:10] == today and likeness(v, hvec) >= SAME_NOTE for h, hvec in zip(held, hv)):
+            dropped += 1           # already held from earlier today
+        else:
+            held.append({"area": area, "text": text, "created": stamp()})
+            if v is not None:
+                hv.append(v)
+            seen.add(norm(text))
+            kept_back += 1
+    for (area, text), v in zip(qcands, qv):
         if room <= 0:
             break
-        if area in open_areas and 8 <= len(text) <= 300 and not too_alike(text, seen):
-            questions.append({"id": uuid.uuid4().hex[:8], "area": area, "text": text, "created": stamp(),
-                              "status": "waiting", "answer": None, "answered": None})
-            seen.add(norm(text))
-            added_questions += 1
-            room -= 1
+        if most_like(v, wv) >= QUESTION_ON_WRONG:
+            dropped += 1           # built on a note he marked wrong
+            continue
+        questions.append({"id": uuid.uuid4().hex[:8], "area": area, "text": text, "created": stamp(),
+                          "status": "waiting", "answer": None, "answered": None})
+        seen.add(norm(text))
+        added_questions += 1
+        room -= 1
     with LOCK:
         save(NOTES, notes)
         save(QUESTIONS, questions)
+        save(HELD, held)
     secs = round(time.time() - started)
     result = f"{added_notes} notes and {added_questions} questions in {secs} seconds"
+    if kept_back or dropped:
+        result += f" ({kept_back} kept back until seen on another day, {dropped} left out as repeats)"
+    log("note_filter", kept_back=kept_back, dropped=dropped, held=len(held))
     if step:
         set_status(last_step=stamp(), next_step=_next_step(), learning_now="Resting until the next step",
                    last_step_result=result + (f" ({AREAS[focus]})" if focus else ""))
