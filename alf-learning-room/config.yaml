@@ -1,5 +1,5 @@
 name: "Alf Learning Room"
-version: "0.11.0"
+version: "0.11.1"
 slug: "alf-learning-room"
 description: "Alf's private Learning Room: he looks at the home, keeps his notes and questions, and switches things only after Michael says yes."
 url: "https://github.com/Melmac96/home-assistant-claude-code"
@@ -35,5 +35,6 @@ schema:
   memory_model: str
   brain_url: url?
   brain_model: str?
+  switch_model: str?
   locked_areas:
     - str

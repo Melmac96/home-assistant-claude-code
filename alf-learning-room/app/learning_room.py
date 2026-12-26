@@ -1087,7 +1087,8 @@ def find_switch(text, candidates):
     try:
         got = ask_alf(guide + "Michael said: " + json.dumps(text) + "\nDevices:\n" + lines +
                       '\nDoes he ask to switch exactly one of these devices on or off (or open/close)? Answer JSON only: '
-                      '{"entity_id": "<one id from the list or none>", "action": "on|off|none"}', json_mode=True, temp=0.0)
+                      '{"entity_id": "<one id from the list or none>", "action": "on|off|none"}', json_mode=True, temp=0.0,
+                      place_now=switch_place())
     except Exception as e:
         log("switch_parse_failed", error=str(e)[:160])
         return None
@@ -1317,6 +1318,19 @@ def brain_place():
         if LAPTOP_SEEN["up"]:
             return "laptop", url, opts.get("brain_model") or opts.get("model", "qwen3.5:4b")
     return "mini PC", opts.get("ollama_url", "http://76e18fb5-ollama:11434"), opts.get("model", "qwen3.5:4b")
+
+
+SWITCH_MODEL = "hf.co/your-model-man/qwen3.5-4b-home-assistant:Q4_K_M"
+
+
+def switch_place():
+    """0.11.1 (Michael 26 Dec 2026, his Q2 A): the 4B Home Assistant brain on the laptop ONLY picks which switch he
+    meant (switch test: 9/10 at 1.6 s against 6.2 s, and it picked the right Bedroom light). Alf's own brain does all
+    the talking, and the gate and never list still check every pick. Laptop off = Alf's usual brain picks."""
+    place, url, model = brain_place()
+    if place == "laptop":
+        return place, url, (options().get("switch_model") or SWITCH_MODEL).strip()
+    return place, url, model
 
 
 def character():

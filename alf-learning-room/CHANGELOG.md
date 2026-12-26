@@ -1,4 +1,7 @@
 # Changelog
+## 0.11.1
+- The 4B Home Assistant brain on the laptop only picks which switch Michael meant (faster). Alf's own brain does all the talking; the never list still checks every pick. Laptop off = his usual brain.
+
 ## 0.11.0
 
 - Library shelves Claude builds from public downloads: Home Assistant's own help pages, examples from blueprints and other people's setups, and examples of what people say and the Home Assistant action it means. Looked up in chats (general, never about his house); re-read when rebuilt, no restart.
