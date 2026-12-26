@@ -26,6 +26,7 @@ import os
 import random
 import re
 import socket
+import sys
 import threading
 import time
 import urllib.parse
@@ -51,7 +52,7 @@ MEMORY_DIR = os.path.join(DATA, "memory")
 NORMALS = os.path.join(DATA, "normals.json")   # 0.7.0: each reading's normal range for each hour of the day
 UNUSUAL = os.path.join(DATA, "unusual.json")   # 0.7.0: readings outside their normal range, and what Claude said about each
 APPS_DIR = os.path.join(DATA, "apps")   # facts from Michael's own My apps, sent in by Home Assistant every 15 min (his yes 25 Dec 2026)
-VERSION = "0.11.7"
+VERSION = "0.11.8"
 
 AREAS = {
     "day": "You and your day",
@@ -1462,7 +1463,64 @@ def ask_alf(prompt, json_mode=True, gentle=False, system="", place_now=None, tem
                         opts.get("model", "qwen3.5:4b"), system, temp)
 
 
+# 0.11.8 (Michael 26 Dec 2026, his A + A): the laptop part of My Alf. Alf tells the laptop's own watch what job he is
+# doing while its brain works, so the fan diary can say why the fan sped up. Look only, never stops a job.
+JOB_WORDS = {"chat_with_alf": "Alf answering you in chat", "find_switch": "Alf working out which switch you meant",
+             "make_hints": "Alf making memory hints", "learn": "Alf learning from the house",
+             "_chat_facts": "Alf picking facts out of your chat", "say_chat": "Alf thinking of something to say",
+             "say_hello": "Alf saying hello"}
+
+
+def _job_word():
+    f = sys._getframe(2)
+    while f is not None:
+        if f.f_code.co_name in JOB_WORDS:
+            return JOB_WORDS[f.f_code.co_name]
+        f = f.f_back
+    return "Alf using his brain"
+
+
+def laptop_watch_url():
+    u = urllib.parse.urlparse((options().get("brain_url") or "").strip())
+    return f"http://{u.hostname}:11435" if u.hostname else ""
+
+
+def laptop_say(text, seconds):
+    w = laptop_watch_url()
+    if not w:
+        return
+    try:
+        req = urllib.request.Request(w + "/reason", data=json.dumps({"text": text, "seconds": seconds}).encode(),
+                                     method="POST", headers={"Content-Type": "application/json"})
+        urllib.request.urlopen(req, timeout=1).close()
+    except Exception:
+        pass
+
+
+def laptop_status():
+    w = laptop_watch_url()
+    if not w:
+        return {"ok": False, "problem": "no laptop set"}
+    try:
+        with urllib.request.urlopen(w + "/status", timeout=3) as r:
+            out = json.load(r)
+        out["ok"] = True
+        return out
+    except Exception as e:
+        return {"ok": False, "problem": "laptop not answering", "error": str(e)[:120]}
+
+
 def _ask_alf(prompt, json_mode, gentle, place, url, model, system="", temp=0.4):
+    if place == "laptop":
+        laptop_say(_job_word(), 900)
+        try:
+            return _ask_alf_now(prompt, json_mode, gentle, place, url, model, system, temp)
+        finally:
+            laptop_say("", 0)
+    return _ask_alf_now(prompt, json_mode, gentle, place, url, model, system, temp)
+
+
+def _ask_alf_now(prompt, json_mode, gentle, place, url, model, system="", temp=0.4):
     messages = ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": prompt}]
     req_body = {
         "model": model,
@@ -1782,7 +1840,8 @@ def engine_report():
     except Exception:
         brains = []
     return {"now": now, "last_24h": day, "graph": hist[-144:], "speed": LAST_SPEED, "brains_installed": brains,
-            "brain_in_use": brain_place()[2], "brain_where": brain_place()[0], "version": VERSION}
+            "brain_in_use": brain_place()[2], "brain_where": brain_place()[0], "version": VERSION,
+            "laptop": laptop_status()}
 
 
 # ---------- Plain counting (Michael 25 Dec 2026): code works out the exact times, the brain only words them ----------

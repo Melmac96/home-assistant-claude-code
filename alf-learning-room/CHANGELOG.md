@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.11.8
+- Laptop part for My Alf (Michael's A + A): the engine report now includes the laptop's own watch (fans, processor, graphics card, storage, power, busiest programs, brain, fan diary, last 24 hours), and Alf tells the laptop which job he is doing while its brain works, so the fan diary can say why the fan sped up.
+
 ## 0.11.7
 - Day-by-day lines from his apps (tablets, sleep, health, watched, takeaways) leave the long memory; when he asks about a day (today, last night, Tuesday, 24 Dec) Alf reads that day's lines by date (Michael's A).
 
