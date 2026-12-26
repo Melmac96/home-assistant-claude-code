@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.1.2 (26 Dec 2026)
+- Page: boxes in a row are the same height; name look-ups listed on their own (not counted as readable messages); a device with no router name shows its Home Assistant name; sizes without ".0".
+
 ## 0.1.1 (26 Dec 2026)
 - Home Assistant sign-in fixed (the token is in the s6 env folder, not the normal environment).
 

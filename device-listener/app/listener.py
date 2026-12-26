@@ -575,7 +575,7 @@ def nice_secs(s):
 
 
 def nice_bytes(b):
-    b = b or 0
+    b = int(b or 0)
     if b < 1024:
         return f"{b} bytes"
     if b < 1024 ** 2:
@@ -591,8 +591,9 @@ CSS = """
 body{margin:0;padding:16px;background:#000;color:#9c9d9e;font:16px/1.45 Roboto,Arial,sans-serif}
 h1{margin:0 0 4px;font-size:22px;font-weight:600;color:#9c9d9e}
 .top{margin:0 0 16px;color:#7d7e80;font-size:14px}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:16px;align-items:start}
-details{background:#111;border:1px solid #222;border-radius:12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:16px;align-items:stretch}
+details{background:#111;border:1px solid #222;border-radius:12px;height:100%}
+summary{height:100%}
 details[open]{grid-column:1/-1}
 summary{list-style:none;cursor:pointer;padding:16px;border-radius:12px;outline:none}
 summary::-webkit-details-marker{display:none}
@@ -612,13 +613,15 @@ pre{white-space:pre-wrap;word-break:break-all;background:#0a0a0a;border:1px soli
 def page():
     with DBLOCK, db() as c:
         rows = [json.loads(r[0]) for r in c.execute("SELECT data FROM learned")]
-    rows.sort(key=lambda d: (d["name"] or "").lower())
+    rows.sort(key=lambda d: ((d["ha_device"] if re.match(r"^[\d.]+$", d["name"] or "") else d["name"]) or "").lower())
     e = html.escape
     boxes = []
     for d in rows:
         if not d["sites"]:
             continue
-        readable_n = len(d["readable"])
+        lookups = [r for r in d["readable"] if r["kind"] == "looks up"]
+        readable_list = [r for r in d["readable"] if r["kind"] != "looks up"]
+        readable_n = len(readable_list)
         lines = [f'<div class="line">Talks to {len(d["sites"])} place{"s" if len(d["sites"]) != 1 else ""} · last {uk(d["last_seen"])} UK</div>']
         unlocked = [s for s in d["sites"] if not s["locked"]]
         if readable_n:
@@ -648,12 +651,16 @@ def page():
             body += [f'<div class="row">{e(x["text"])}</div>' for x in d["links"]]
         else:
             body.append(f'<div class="row dim">Nothing yet ({d["events_seen"]} Home Assistant changes seen so far)</div>')
-        if d["readable"]:
+        if lookups:
+            body.append('<div class="sec">Names it looks up</div>')
+            body += [f'<div class="row">{e(r["key"])} · {r["count"]} times · last {uk(r["last"])}</div>' for r in lookups[:20]]
+        if readable_list:
             body.append('<div class="sec">Readable messages (word for word, newest first)</div>')
-            for r in d["readable"][:20]:
+            for r in readable_list[:20]:
                 body.append(f'<div class="row">{e(r["kind"])} · {e(r["site"])} port {r["port"]} · {r["count"]} times · last {uk(r["last"])}'
                             f'<pre>{e(r["example"])}</pre></div>')
-        boxes.append(f'<details><summary><div class="name">{e(d["name"])}</div>{"".join(lines)}</summary>'
+        title = d["name"] if not re.match(r"^[\d.]+$|^[0-9a-f:]{17}$", d["name"] or "") else (d["ha_device"] or d["name"])
+        boxes.append(f'<details><summary><div class="name">{e(title)}</div>{"".join(lines)}</summary>'
                      f'<div class="body">{"".join(body)}</div></details>')
     top = (f'Listening since {uk(STATE["started"])} UK · router: {e(STATE["router"])} · recording: {e(STATE["capture"])} · '
            f'last checked {uk(STATE["last_fetch_ok"])} UK · last learned {uk(STATE["last_learn"])} UK · '
