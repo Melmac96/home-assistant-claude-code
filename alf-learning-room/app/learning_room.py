@@ -49,7 +49,7 @@ MEMORY_DIR = os.path.join(DATA, "memory")
 NORMALS = os.path.join(DATA, "normals.json")   # 0.7.0: each reading's normal range for each hour of the day
 UNUSUAL = os.path.join(DATA, "unusual.json")   # 0.7.0: readings outside their normal range, and what Claude said about each
 APPS_DIR = os.path.join(DATA, "apps")   # facts from Michael's own My apps, sent in by Home Assistant every 15 min (his yes 25 Dec 2026)
-VERSION = "0.10.0"
+VERSION = "0.10.1"
 
 AREAS = {
     "day": "You and your day",
@@ -80,6 +80,8 @@ TEACH = os.environ.get("ALF_TEACH", "/config/teach.json")   # his private rules 
 CHARACTER = os.environ.get("ALF_CHARACTER", "/config/character.md")   # who Alf is and how he talks (his yes 25 Dec 2026), private
 HISTORY = os.environ.get("ALF_HISTORY", "/config/history.json")   # 0.10.0: the house history Claude writes (his A 26 Dec 2026), private
 HISTORY_VECS = os.path.join(DATA, "history_vecs.json")   # meaning of each history entry, worked out once
+HISTORY_HINTS = os.path.join(DATA, "history_hints.json")   # 0.10.1: for each past fault, the reading that would show it back
+HINTS_AT = "03:15"             # 0.10.1 (his Q2 A): each night on the laptop, after the 02:30 review
 HISTORY_FLOOR = 0.60           # an entry is only used when it is this close in meaning to what he asked
 WATCH = os.environ.get("ALF_WATCH", "/config/watch.json")   # his main devices for Alf to look at (his yes 25 Dec 2026), private
 SUMMARY_MAX_CHARS = 6000      # keeps a learning step inside the brain's 8192 reading space now he sees many devices
@@ -548,6 +550,10 @@ def hourly_look():
         check_unusual(rows)
     except Exception as e:
         log("unusual_failed", error=str(e)[:200])
+    try:
+        check_hints(rows)
+    except Exception as e:
+        log("hints_check_failed", error=str(e)[:200])
 
 
 # ---------- Spotting the unusual (0.7.0, see NORMAL_DAYS) ----------
@@ -611,7 +617,7 @@ def check_unusual(rows):
         return
     hour = str(now_uk().hour)
     items = load(UNUSUAL, [])
-    live = {u["id"]: u for u in items if u["status"] in ("watching", "open")}
+    live = {u["id"]: u for u in items if u["status"] in ("watching", "open") and u.get("kind") != "history"}
     seen = set()
     for row in rows:
         n, v = normals.get(row["id"]), number(row["v"])
@@ -644,7 +650,8 @@ def check_unusual(rows):
                 u["ended"] = stamp()
     items = [u for u in items if u["status"] != "gone"][-UNUSUAL_KEEP:]
     for u in items:
-        u["words"] = unusual_words(u)
+        if u.get("kind") != "history":
+            u["words"] = unusual_words(u)
     with LOCK:
         save(UNUSUAL, items)
     set_status(unusual_open=sum(1 for u in items if u["status"] == "open"), last_unusual_check=stamp())
@@ -806,6 +813,147 @@ class HouseHistory:
 
 
 HOUSE = HouseHistory()
+
+
+CATCHPHRASES = ["Ha! I kill me!", "No problem!", "Hey, I'm an alien, not a miracle worker.", "Only kidding... or am I?",
+                "I want it noted I was forced."]   # from his character sheet
+
+
+def last_alf_text():
+    return next((c["text"] for c in reversed(load(CHAT, [])) if c.get("who") == "alf"), "")
+
+
+def tidy_catchphrases(answer, previous=""):
+    """0.10.1 (Michael 26 Dec 2026, his Q3 A): his rule made sure in code: one catchphrase at most in a reply, never the
+    same one as in the last reply, and 'Ha! I kill me!' never as the opening (it only follows a joke of his own)."""
+    text = re.sub(r"^\s*\**alf\**:\s*", "", str(answer or ""), flags=re.I)
+    norm = lambda t: t.lower().replace("\u2019", "'")
+    kept = False
+    for phrase in CATCHPHRASES:
+        pat = re.compile(re.escape(phrase).replace("'", "['\u2019]"), re.I)
+        for m in list(pat.finditer(text))[::-1]:
+            opening = not text[:m.start()].strip(" *\n")
+            bad = kept_phrase_count(text, m) or norm(phrase) in norm(previous) or (opening and phrase.startswith("Ha!"))
+            if bad:
+                text = (text[:m.start()] + text[m.end():])
+        if pat.search(text):
+            if kept:
+                text = pat.sub("", text)
+            kept = True
+    text = re.sub(r"[ \t]{2,}", " ", text).strip(" \n")
+    return text or str(answer or "").strip()
+
+
+def kept_phrase_count(text, m):
+    """True for every copy of a catchphrase except the first one in the reply."""
+    return bool(re.search(re.escape(m.group(0)), text[:m.start()], re.I))
+
+
+HINT_PLAIN = {"power", "plug", "temperature", "humidity", "sensor", "living", "room", "kitchen", "bedroom", "hall", "toilet",
+              "outside", "online", "state", "level", "battery", "light", "lights", "main", "switch", "energy", "today"}
+STUCK = re.compile(r"by itself|stuck|left on|stayed on|stayed off|would not|wouldn't|kept turning", re.I)   # on/off only for these
+
+
+def names_match(name, text):
+    """A hint's reading must be the same device the fault was about: one of its own words (not a plain one) is in the entry."""
+    words = [w for w in re.findall(r"[a-z0-9]+", name.lower()) if len(w) >= 3 and w not in HINT_PLAIN]
+    low = text.lower()
+    return any(re.search(r"\b" + re.escape(w), low) for w in words)
+
+
+def make_hints():
+    """0.10.1 (Michael 26 Dec 2026, his Q2 A): each night the laptop brain reads every past fault in the house history and
+    picks which of the readings Alf watches would show it coming back (or none). Only new or changed entries are read again.
+    Every pick is checked in code: the reading must be one of his, the sign must fit it. Laptop only."""
+    HOUSE.refresh()
+    here = brain_place()
+    if here[0] != "laptop":
+        return log("hints_waiting", why="laptop off")
+    ladder = [i for i in load(LADDER, []) if i["area"] not in locked_areas()]
+    menu = "\n".join(f"{n + 1}. {i['name']} (now {i.get('last_value')}{i.get('unit', '')})" for n, i in enumerate(ladder))
+    doc = load(HISTORY_HINTS, {"items": {}})
+    key = lambda e: hashlib.sha1((e.get("title", "") + "\n" + e["text"]).encode()).hexdigest()[:16]
+    faults = [e for e in HOUSE.items if e.get("kind") == "fault"]
+    made = 0
+    for e in faults:
+        if (doc["items"].get(e["id"]) or {}).get("h") == key(e):
+            continue
+        prompt = ("Here is a fault that happened before in Michael's home, from Claude's records:\n"
+                  f"{e.get('title', '')}: {e['text']}\n\nHere are the readings Alf can watch:\n{menu}\n\n"
+                  "Which ONE reading would show this same fault coming back? Only pick one if it clearly would; most faults "
+                  "have none. Never pick 'off' or standby for something that normally rests off (a TV, a Shield, a lamp). Answer in JSON: {\"reading\": the number from the list or 0 for none, \"sign\": one of "
+                  "\"unavailable\", \"on\", \"off\", \"above\", \"below\", \"value\": a number for above/below or null, "
+                  "\"why\": one short plain sentence}. Never guess: 0 is a good answer.")
+        try:
+            out = ask_alf(prompt, place_now=here, temp=0.1)
+        except Exception as ex:
+            log("hints_failed", error=str(ex)[:160])
+            break
+        hint = {"h": key(e), "reading": None, "made": stamp()}
+        try:
+            n = int(out.get("reading") or 0)
+        except (TypeError, ValueError):
+            n = 0
+        sign, value = str(out.get("sign") or "").lower(), number(out.get("value"))
+        if 1 <= n <= len(ladder) and sign in ("unavailable", "on", "off", "above", "below"):
+            item = ladder[n - 1]
+            now = item.get("last_value")
+            fits = (sign == "unavailable" or (sign in ("on", "off") and str(now).lower() in ("on", "off") and STUCK.search(e["text"]))
+                    or (sign in ("above", "below") and value is not None and number(now) is not None))
+            fits = fits and names_match(item["name"], e.get("title", "") + " " + e["text"])   # 26 Dec test: it picked a Hall plug for a Shield fault
+            if fits:
+                hint.update(reading=item["id"], name=item["name"], sign=sign, value=value, why=str(out.get("why") or "")[:200])
+        doc["items"][e["id"]] = hint
+        made += 1
+    ids = {e["id"] for e in faults}
+    doc["items"] = {k: v for k, v in doc["items"].items() if k in ids}
+    doc["made"] = stamp()
+    with LOCK:
+        save(HISTORY_HINTS, doc)
+    set_status(last_hints=stamp(), hints_read=made, hints_watching=sum(1 for v in doc["items"].values() if v.get("reading")))
+    log("hints", read=made, watching=sum(1 for v in doc["items"].values() if v.get("reading")))
+
+
+def check_hints(rows):
+    """0.10.1: after each look, a reading that matches a past fault's sign on 2 looks in a row goes to Claude's check
+    with that fault's history (as an unusual item of kind 'history'); the same fault at most once a day."""
+    hints = load(HISTORY_HINTS, {}).get("items", {})
+    if not hints:
+        return
+    vals = {r["id"]: r["v"] for r in rows}
+    titles = {e["id"]: e for e in HOUSE.items}
+    items = load(UNUSUAL, [])
+    today = now_uk().date().isoformat()
+    for eid, h in hints.items():
+        if not h.get("reading") or h["reading"] not in vals or eid not in titles:
+            continue
+        v, sign = vals[h["reading"]], h["sign"]
+        hit = ((sign == "unavailable" and v in (None, "unavailable", "unknown")) or (sign in ("on", "off") and str(v).lower() == sign)
+               or (sign == "above" and number(v) is not None and number(v) > h["value"])
+               or (sign == "below" and number(v) is not None and number(v) < h["value"]))
+        u = next((x for x in items if x.get("kind") == "history" and x["id"] == "hist:" + eid and x["status"] in ("watching", "open")), None)
+        if not hit:
+            if u:
+                u["status"] = "gone" if u["status"] == "watching" else "over"
+                u["ended"] = stamp()
+            continue
+        if u:
+            u.update(looks=u["looks"] + 1, last_seen=stamp(), value=v)
+            if u["status"] == "watching":
+                u["status"] = "open"
+                log("history_match", entry=eid, name=h["name"], value=v)
+            continue
+        if any(x.get("kind") == "history" and x["id"] == "hist:" + eid and (x.get("started") or "")[:10] == today for x in items):
+            continue
+        e = titles[eid]
+        items.append({"id": "hist:" + eid, "kind": "history", "key": uuid.uuid4().hex[:8], "name": h["name"], "entity_id": "",
+                      "unit": "", "way": sign, "value": v, "hour": now_uk().hour, "started": stamp(), "last_seen": stamp(),
+                      "looks": 1, "status": "watching",
+                      "words": f"{h['name']} is {v} now, which looks like a past fault: {e.get('title', '')}. Last time: {e['text']}"[:900],
+                      "history": [eid + ": " + e.get("title", "")]})
+    items = [u for u in items if u["status"] != "gone"][-UNUSUAL_KEEP:]
+    with LOCK:
+        save(UNUSUAL, items)
 
 
 def history_lines(entries):
@@ -1369,7 +1517,7 @@ def chat_with_alf(text):
                   + "\n\nThe chat so far:\n" + (recent or "(new chat)")
                   + f"\n\nMichael: {text}\nAlf:")
     try:
-        answer = ask_alf(prompt, json_mode=False, system=system, place_now=here).strip()
+        answer = tidy_catchphrases(ask_alf(prompt, json_mode=False, system=system, place_now=here).strip(), last_alf_text())
     except Exception as e:
         answer = "Sorry, my brain didn't answer just then. Please try again in a minute."
         log("chat_failed", error=str(e)[:160])
@@ -1604,7 +1752,7 @@ def say_chat():
                   "question. Do NOT mention the home, the TV, Milo, sleep, health, money, Ipswich or anything that happened today, "
                   "and make up no facts about him. No numbers.\nTopic: " + topic[:300] + f"\nIt is {now_uk():%A}.\nAlf:")
         try:
-            out = ask_alf(prompt, json_mode=False, system=sheet, place_now=here, temp=0.8).strip().strip('"').splitlines()[0].strip()
+            out = tidy_catchphrases(ask_alf(prompt, json_mode=False, system=sheet, place_now=here, temp=0.8).strip().strip('"').splitlines()[0].strip(), last_alf_text())
             if 10 <= len(out) <= 220 and not HOUSE_WORDS.search(out) and not TOPIC_SKIP.search(out):
                 text, how = out, "brain"
             else:
@@ -1727,7 +1875,7 @@ def say_hello(kind, why, nap):
                   "the weather, temperatures, the TV, Milo, sleep or anything that happened: the facts follow after it. No numbers, "
                   f"no questions.\nIt is {now_uk():%A}.\nAlf:")
         try:
-            out = ask_alf(prompt, json_mode=False, system=sheet, place_now=here, temp=0.7).strip().strip('"').splitlines()[0].strip()
+            out = tidy_catchphrases(ask_alf(prompt, json_mode=False, system=sheet, place_now=here, temp=0.7).strip().strip('"').splitlines()[0].strip(), last_alf_text())
             if 4 <= len(out) <= 90 and not HOUSE_WORDS.search(out):
                 opener, how = out, "brain"
             else:
@@ -1976,6 +2124,10 @@ def scheduler():
             night = options().get("night_time", "02:30")
             if now.strftime("%H:%M") >= night and (s.get("last_night") or "")[:10] != now.date().isoformat():
                 night_learning()
+            if now.strftime("%H:%M") >= HINTS_AT and (s.get("last_hints") or "")[:10] != now.date().isoformat() \
+                    and (s.get("last_hints_try") or "") < (now - timedelta(minutes=30)).isoformat():
+                set_status(last_hints_try=now.isoformat(timespec="seconds"))
+                make_hints()   # his Q2 A; waits for the laptop, tried again every 30 minutes
             last_step = s.get("last_step")
             if not last_step or now - datetime.fromisoformat(last_step) >= timedelta(minutes=STEP_EVERY_MIN):
                 learning_step()

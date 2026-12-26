@@ -1,4 +1,9 @@
 # Changelog
+## 0.10.1
+
+- One catchphrase at most in a reply, never the same as last time, and "Ha! I kill me!" never as the opening.
+- Each night at 03:15 (laptop only) Alf reads the past faults in the house history and picks which reading would show each coming back; code checks the pick is the same device. A match on 2 looks in a row goes to Claude's check.
+
 ## 0.10.0
 
 - House history: a private shelf of short entries Claude writes (what went wrong in the home and what fixed it). Alf looks it up in chats and adds it to unusual readings for Claude. Re-read whenever the file changes, no restart.
