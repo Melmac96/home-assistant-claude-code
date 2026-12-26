@@ -48,7 +48,7 @@ MEMORY_DIR = os.path.join(DATA, "memory")
 NORMALS = os.path.join(DATA, "normals.json")   # 0.7.0: each reading's normal range for each hour of the day
 UNUSUAL = os.path.join(DATA, "unusual.json")   # 0.7.0: readings outside their normal range, and what Claude said about each
 APPS_DIR = os.path.join(DATA, "apps")   # facts from Michael's own My apps, sent in by Home Assistant every 15 min (his yes 25 Dec 2026)
-VERSION = "0.7.0"
+VERSION = "0.8.0"
 
 AREAS = {
     "day": "You and your day",
@@ -98,6 +98,17 @@ UNUSUAL_LOOKS = 2             # looks in a row outside the range before it count
 UNUSUAL_KEEP = 300
 UNUSUAL_MARGIN = {"W": 30, "°C": 1.0, "%": 5, "ppm": 100, "µg/m³": 10, "kWh": 0.5}   # least gap outside the range, by unit
 CHAT_FACTS_BATCH = 5          # messages looked at in one go (older ones wait for the next pass)
+# 0.8.0 (his Q2 A, 26 Dec 2026): Alf talks by himself: a morning hello, an after-nap hello and the 10pm round-up. They go
+# into the My Alf chat; Home Assistant's my_alf part sends one quiet message to phone + tablet that opens My Alf.
+TALK = os.path.join(DATA, "talk.json")
+CHAIR = "binary_sensor.presence_sensor_fp2_presence_sensor_2_living_room_aqara"   # the My Chair zone of the Living Room FP2
+TV = "media_player.oled_tv_living_room_lg"
+ASLEEP = "binary_sensor.sleeping_bedroom_sleep_as_android"   # his sleep rule: asleep = Sleep as Android on, nothing else
+MORNING_HOURS = (5, 12)       # first chair sit or TV on between 5am and noon = the morning hello (he is up 9-10am)
+NAP_START_HOURS = (12, 18)    # a sleep that starts 12:00-17:59 is a nap (nights start 18:00-05:00)
+NAP_HELLO_WITHIN = timedelta(hours=4)   # the after-nap hello comes at his first chair sit or TV on within 4 hours of getting up
+CHAIR_LOOKS = 2               # the chair zone on for 2 looks in a row (30 s apart) = he sat down, not a flicker
+TALK_BUSY = threading.Lock()
 
 LOCK = threading.Lock()
 
@@ -1405,6 +1416,176 @@ def _chat_facts():
     log("chat_facts", messages=len(todo), added=len(added), dropped=dropped, seconds=secs)
 
 
+# ---------- Alf talks by himself (0.8.0, see TALK) ----------
+def _on(entity_id):
+    st = HA.get_state(entity_id)
+    return str(st.get("state", "")).lower(), st.get("last_changed")
+
+
+def talk_watch():
+    """Every 30 s from the scheduler: three readings only. Decides if a hello is due; the words are made in a thread."""
+    st = load(TALK, {})
+    now = now_uk()
+    today = now.date().isoformat()
+    try:
+        sleep_state, sleep_changed = _on(ASLEEP)
+        chair_state, _ = _on(CHAIR)
+        tv_state, _ = _on(TV)
+    except Exception as e:
+        st["error"] = str(e)[:150]
+        save(TALK, st)
+        return
+    st.pop("error", None)
+    asleep = sleep_state == "on"
+    if asleep and st.get("asleep") is False:
+        st["sleep_start"] = sleep_changed or stamp()
+    if not asleep and st.get("asleep") is True:
+        start = st.get("sleep_start")
+        if start:
+            t = datetime.fromisoformat(start).astimezone(UK)
+            if NAP_START_HOURS[0] <= t.hour < NAP_START_HOURS[1]:
+                st["nap"] = {"start": t.isoformat(timespec="seconds"), "end": stamp()}
+    st["asleep"] = asleep
+    chair = chair_state == "on"
+    st["chair_looks"] = st.get("chair_looks", 0) + 1 if chair else 0
+    sat_down = st["chair_looks"] == CHAIR_LOOKS
+    tv = tv_state not in ("off", "unavailable", "unknown", "standby", "")
+    tv_went_on = tv and st.get("tv") is False
+    st["tv"] = tv
+    st["last_checked"] = stamp()
+    kind = None
+    if (sat_down or tv_went_on) and not asleep:
+        why = "sat in your chair" if sat_down else "put the TV on"
+        nap = st.get("nap") or {}
+        if MORNING_HOURS[0] <= now.hour < MORNING_HOURS[1] and st.get("morning_said") != today:
+            kind, st["morning_said"] = "morning", today
+        elif nap.get("end", "")[:10] == today and st.get("nap_said") != today \
+                and now - datetime.fromisoformat(nap["end"]) <= NAP_HELLO_WITHIN:
+            kind, st["nap_said"] = "nap", today
+    save(TALK, st)
+    if kind and TALK_BUSY.acquire(blocking=False):
+        threading.Thread(target=_hello_thread, args=(kind, why, dict(st.get("nap") or {})), daemon=True).start()
+
+
+def talk_loop():
+    """Its own thread, so a long learning step never delays a hello."""
+    while True:
+        try:
+            talk_watch()
+        except Exception as e:
+            log("talk_error", error=str(e)[:200])
+        time.sleep(30)
+
+
+def _hello_thread(kind, why, nap):
+    try:
+        say_hello(kind, why, nap)
+    except Exception as e:
+        log("hello_failed", what=kind, error=str(e)[:160])
+    finally:
+        TALK_BUSY.release()
+
+
+def _clock_words(iso):
+    t = datetime.fromisoformat(iso).astimezone(UK)
+    return t.strftime("%-I:%M%p").lower().replace(":00", "")
+
+
+def hello_facts(kind, nap):
+    """Only true things Alf can see, written plainly. The words he says are built from these and nothing else."""
+    now = now_uk()
+    if kind == "nap" and nap.get("start"):
+        since, label = nap["start"], f"while you were asleep ({_clock_words(nap['start'])} to {_clock_words(nap['end'])})"
+    else:
+        since, label = (now - timedelta(hours=12)).isoformat(timespec="seconds"), "overnight"
+    facts = []
+    odd = [u for u in load(UNUSUAL, []) if u["status"] in ("open", "over") and u["started"] >= since]
+    if odd:
+        for u in odd[-3:]:
+            facts.append(f"Something unusual {label}: {u['words']}"
+                         + (f" Claude checked it: {u['why']}" if u.get("verdict") == "fine" and u.get("why") else ""))
+    else:
+        facts.append(f"Nothing unusual {label}.")
+    if kind == "morning":
+        cal = load(os.path.join(APPS_DIR, "calendar.json"), {}).get("facts", [])
+        day = now.strftime("%-d %B")
+        todays = [f["text"] for f in cal if day in f["text"] or "today" in f["text"].lower()]
+        facts.append("In My Calendar today: " + "; ".join(todays[:3]) if todays else "Nothing in My Calendar for today.")
+    temps = {i.get("name"): i for i in load(LADDER, []) if i.get("last_value") is not None and i.get("unit") == "°C"}
+    for name, say in (("Outside temperature", "Outside"), ("Living Room and Kitchen temperature", "Living Room"),
+                      ("Bedroom temperature", "Bedroom")):
+        v = number((temps.get(name) or {}).get("last_value"))
+        if v is not None:
+            facts.append(f"{say} is {v:.1f}°C now.")
+    return facts[:8]
+
+
+HELLO_OPENERS = {   # used when the laptop brain is off or its opener is not safe
+    "morning": ["Morning, pal!", "Good morning, Michael!", "Morning! Another day on planet Earth.", "Good morning, Michael. Ready when you are."],
+    "nap": ["Hello again, Michael!", "Welcome back, pal!", "There you are! Hope that rest did you good.", "Hello again! Nice to see you up."],
+}
+HOUSE_WORDS = re.compile(r"\b(heat\w*|milo|dog|tv|telly|light\w*|lamp\w*|door\w*|window\w*|temp\w*|warm\w*|cold\w*|cos[iy]\w*|coz[iy]\w*|"
+                         r"nipp\w*|chill\w*|weather|rain\w*|sun|sunny|sunshine|snow\w*|work\w*|busy|kitchen|bedroom|toilet|hall|outside|quiet|unusual|calendar|"
+                         r"snooz\w*|slept|sleep\w*|asleep|nap\w*|\d+)\b", re.I)
+
+
+def say_hello(kind, why, nap):
+    """The facts are always said plainly, exactly as Alf sees them; the laptop brain only adds a short friendly opener with
+    no house details in it (26 Dec 2026 test: left free, it made up 'the heating is resting' and 'while I was snoozing')."""
+    facts = hello_facts(kind, nap)
+    opener, how = random.choice(HELLO_OPENERS[kind]), "plain"
+    here = brain_place()
+    sheet = character() if here[0] == "laptop" else ""
+    if sheet:
+        what = "a morning hello" if kind == "morning" else "a hello now he is up again after his afternoon nap"
+        prompt = (f"Write ONLY a short friendly opener for {what} to Michael, at most 12 words, in character. Do NOT mention the home, "
+                  "the weather, temperatures, the TV, Milo, sleep or anything that happened: the facts follow after it. No numbers, "
+                  f"no questions.\nIt is {now_uk():%A}.\nAlf:")
+        try:
+            out = ask_alf(prompt, json_mode=False, system=sheet, place_now=here, temp=0.7).strip().strip('"').splitlines()[0].strip()
+            if 4 <= len(out) <= 90 and not HOUSE_WORDS.search(out):
+                opener, how = out, "brain"
+            else:
+                log("hello_words_dropped", what=kind, text=out[:200])
+        except Exception as e:
+            log("hello_brain_failed", error=str(e)[:160])
+    add_own_message(kind, opener + " " + " ".join(facts))
+    log("hello", what=kind, how=how, why=why)
+
+
+def add_own_message(kind, text):
+    entry = {"who": "alf", "text": text[:2000], "t": stamp(), "own": kind, "id": uuid.uuid4().hex[:8]}
+    with LOCK:
+        chat = load(CHAT, [])
+        chat.append(entry)
+        save(CHAT, chat[-300:])
+    set_status(last_said={"kind": kind, "t": entry["t"], "id": entry["id"]})
+    return entry
+
+
+def evening_note(data):
+    """10pm round-up (Claude Code sends the lists). Sorted things say 'not confirmed yet'; 'couldn't sort' is the only
+    problem news, by his rule. One a day."""
+    st = load(TALK, {})
+    today = now_uk().date().isoformat()
+    if st.get("evening_said") == today and not data.get("again"):
+        return {"skipped": "already said today"}
+    sorted_ = [str(x).strip()[:240] for x in data.get("sorted", []) if str(x).strip()][:8]
+    not_sorted = [str(x).strip()[:240] for x in data.get("not_sorted", []) if str(x).strip()][:5]
+    parts = ["Here's my 10pm round-up, Michael."]
+    if sorted_:
+        parts.append("Sorted today (not confirmed yet): " + " ".join("• " + x for x in sorted_))
+    if not_sorted:
+        parts.append("Couldn't be sorted, so it needs you: " + " ".join("• " + x for x in not_sorted))
+    if not sorted_ and not not_sorted:
+        parts.append("Nothing needed sorting today. A nice quiet one!")
+    entry = add_own_message("evening", " ".join(parts))   # My Alf shows a message as one paragraph
+    st["evening_said"] = today
+    save(TALK, st)
+    log("evening_note", sorted=len(sorted_), not_sorted=len(not_sorted))
+    return {"ok": True, "said": entry}
+
+
 def status_report():
     notes = load(NOTES, [])
     questions = load(QUESTIONS, [])
@@ -1441,6 +1622,7 @@ def status_report():
         "apps": apps_progress(),
         "speed": s.get("last_speed") or {},
         "clever": load(CLEVER, {}),
+        "talk": {k: v for k, v in load(TALK, {}).items() if k in ("morning_said", "nap_said", "evening_said", "nap", "last_checked", "error")},
     }
 
 
@@ -1486,6 +1668,8 @@ class Api(BaseHTTPRequestHandler):
             return self.reply(200, {"chat": load(CHAT, [])[-60:]})
         if path == "/api/apps":
             return self.reply(200, apps_progress())
+        if path == "/api/said":   # 0.8.0: what Alf said by himself, for Home Assistant's quiet message
+            return self.reply(200, {"said": [c for c in load(CHAT, []) if c.get("own")][-20:]})
         if path == "/api/unusual":
             return self.reply(200, {"items": load(UNUSUAL, [])[-100:], "normals": load(NORMALS, {}).get("made")})
         self.reply(404, {"error": "not found"})
@@ -1498,6 +1682,10 @@ class Api(BaseHTTPRequestHandler):
             data = self.body()
         except ValueError:
             return self.reply(400, {"error": "bad request"})
+        if path == "/api/say":   # 0.8.0: the 10pm round-up, only from Claude Code
+            if not from_claude(self.client_address[0]) or data.get("kind") != "evening":
+                return self.reply(403, {"error": "only Claude Code can send the round-up"})
+            return self.reply(200, evening_note(data))
         m = re.fullmatch(r"/api/unusual/([0-9a-f]{8})", path)
         if m:   # 0.7.0: Claude says what an unusual reading was (fine, or a problem to fix), with the reason
             if not from_claude(self.client_address[0]) or data.get("verdict") not in ("fine", "problem"):
@@ -1621,4 +1809,5 @@ if __name__ == "__main__":
     log("started", version=VERSION)
     threading.Thread(target=MEMORY.start, daemon=True).start()
     threading.Thread(target=scheduler, daemon=True).start()
+    threading.Thread(target=talk_loop, daemon=True).start()
     ThreadingHTTPServer(("0.0.0.0", 8099), Api).serve_forever()

@@ -1,4 +1,6 @@
 # Changelog
+## 0.8.0
+- Alf talks by himself (step 3, his Q2 A): a morning hello at his first chair sit (My Chair zone on for 2 looks) or TV on between 5am and noon, and a hello after his afternoon nap (a Sleep as Android sleep that started 12:00-17:59) at his first chair sit or TV on within 4 hours. The facts (anything unusual overnight or while he slept, My Calendar today, three temperatures) are always said plainly; the laptop brain only adds a short opener with no house details. Never while he is asleep, once each a day. The 10pm round-up comes from Claude Code (POST /api/say, Claude only): sorted today, always "not confirmed yet", and anything that could not be sorted. All go in the My Alf chat; GET /api/said lets Home Assistant send one quiet message. Still look only.
 ## 0.7.0
 - Alf spots anything unusual, energy jumps too (step 2). Once a day he works out each number reading's range at each hour of the day from Home Assistant's own hourly readings (4 weeks, read only). A reading beyond anything seen at that time of day in 4 weeks, on 2 looks in a row (30 min), is unusual; a one-look blip is forgotten. Plain counting, no brain. /api/unusual lists them in plain words; Claude Code answers each one (fine or problem, with the reason) through POST /api/unusual/<key>.
 ## 0.6.1
