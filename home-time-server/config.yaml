@@ -11,4 +11,3 @@ boot: auto
 init: false
 # Port 123 (time) on the Mini PC's own address, 192.168.1.168. Only answers the house network.
 host_network: true
-watchdog: "udp://[HOST]:123"
