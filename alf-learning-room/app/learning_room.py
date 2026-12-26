@@ -51,7 +51,7 @@ MEMORY_DIR = os.path.join(DATA, "memory")
 NORMALS = os.path.join(DATA, "normals.json")   # 0.7.0: each reading's normal range for each hour of the day
 UNUSUAL = os.path.join(DATA, "unusual.json")   # 0.7.0: readings outside their normal range, and what Claude said about each
 APPS_DIR = os.path.join(DATA, "apps")   # facts from Michael's own My apps, sent in by Home Assistant every 15 min (his yes 25 Dec 2026)
-VERSION = "0.11.5"
+VERSION = "0.11.6"
 
 AREAS = {
     "day": "You and your day",
@@ -1848,6 +1848,16 @@ def count_patterns(hours=24, area=None):
 
 
 # ---------- The mem0 memory library (Michael 25 Dec 2026, Q2 C) ----------
+ONE_TIME = re.compile(r"\b\d{1,2}:\d{2}\b|\b(last|past|over the last) (few|two|three|six|\d+) (hours|nights|days)\b|"
+                      r"\b(today|tonight|this morning|last night|yesterday|right now|currently|on night)\b", re.I)
+
+
+def one_time_reading(n):
+    """0.11.6 (his Q1 A, 26 Dec 2026, Gemini's tip): Alf's own notes about one time or the last few hours (a spike at
+    19:16, last night's sleep) stay out of the long memory; readings are looked up live. His own and his apps' facts stay in."""
+    return n.get("source") == "alf" and bool(ONE_TIME.search(n.get("text", "")))
+
+
 class AlfMemory:
     """Right notes go into mem0 word for word (infer=False: no long brain call, so it is quick on the mini PC);
     the chat looks up the closest ones. Locked areas are never added. Off when the option memory_library is false."""
@@ -1898,7 +1908,7 @@ class AlfMemory:
         locked = locked_areas()
         changed = False
         for n in notes:
-            want = n["status"] == "right" and n["area"] not in locked
+            want = n["status"] == "right" and n["area"] not in locked and not one_time_reading(n)
             if want and not n.get("mem_id"):
                 r = self.m.add([{"role": "user", "content": n["text"]}], user_id="michael", infer=False,
                                metadata={"note": n["id"], "area": n["area"]})

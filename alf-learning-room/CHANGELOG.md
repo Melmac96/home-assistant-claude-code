@@ -1,4 +1,8 @@
 # Changelog
+
+## 0.11.6
+- Alf's own notes about one time or the last few hours (a spike, last night's sleep) stay out of his long memory; readings are looked up live (Gemini's tip, Michael's yes).
+
 ## 0.11.5
 - Every 4th thing Michael says, Alf gets a short reminder (stay short, British English, UK time, no guessed numbers, one catchphrase at most). Gemini's tip; in a 12-turn test it halved repeated catchphrases.
 
