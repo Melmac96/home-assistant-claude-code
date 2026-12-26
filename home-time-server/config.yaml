@@ -1,5 +1,5 @@
 name: "Home Time Server"
-version: "0.1.0"
+version: "0.1.1"
 slug: "home-time-server"
 description: "Gives the flat's devices the time from the Mini PC, so clocks and schedules keep working with no internet (Michael's Q2 B, 26 Dec 2026)."
 url: "https://github.com/Melmac96/home-assistant-claude-code"
