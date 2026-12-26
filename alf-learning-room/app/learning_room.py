@@ -46,7 +46,7 @@ ENGINE = os.path.join(DATA, "engine.jsonl")
 CHAT = os.path.join(DATA, "chat.json")
 MEMORY_DIR = os.path.join(DATA, "memory")
 APPS_DIR = os.path.join(DATA, "apps")   # facts from Michael's own My apps, sent in by Home Assistant every 15 min (his yes 25 Dec 2026)
-VERSION = "0.5.1"
+VERSION = "0.5.2"
 
 AREAS = {
     "day": "You and your day",
@@ -82,6 +82,7 @@ ALLOWED_IPS = {"172.30.32.2", "172.30.32.1"}   # only Home Assistant (its ingres
 # may answer Alf's questions and mark his notes, always with the reason, and add rules with a why. Looked up by name each time.
 CLAUDE_HOST = "289857c9-my-claude-code-ui"
 RULES = os.environ.get("ALF_RULES", "/config/rules.json")   # extra rules Claude Code gave Alf, each with its why (private)
+CLEVER = os.environ.get("ALF_CLEVER", "/config/clever.json")   # weekly Clever test scores from the mini PC side (scores only, 0.5.2)
 
 LOCK = threading.Lock()
 
@@ -1120,6 +1121,7 @@ def status_report():
         "memory": MEMORY.report(),
         "apps": apps_progress(),
         "speed": s.get("last_speed") or {},
+        "clever": load(CLEVER, {}),
     }
 
 

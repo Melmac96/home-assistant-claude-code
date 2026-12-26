@@ -1,4 +1,6 @@
 # Changelog
+## 0.5.2
+- The weekly Clever test scores (clever.json, written each week from the mini PC side) are shown in the status, so My Alf can draw the score graph.
 ## 0.5.1
 - My Alf can send Partly right as one word ("partly:" and his version), so it works before Home Assistant's next restart.
 ## 0.5.0
