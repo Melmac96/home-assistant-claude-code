@@ -46,7 +46,7 @@ ENGINE = os.path.join(DATA, "engine.jsonl")
 CHAT = os.path.join(DATA, "chat.json")
 MEMORY_DIR = os.path.join(DATA, "memory")
 APPS_DIR = os.path.join(DATA, "apps")   # facts from Michael's own My apps, sent in by Home Assistant every 15 min (his yes 25 Dec 2026)
-VERSION = "0.4.8"
+VERSION = "0.5.0"
 
 AREAS = {
     "day": "You and your day",
@@ -74,6 +74,7 @@ GENTLE_THREADS = 4             # the brain uses at most half of the mini PC's 8 
 BUSY_PROCESSOR = 60            # skip a step while the mini PC is busier than this (%), try again next time
 FOCUS_ORDER = ["day", "home", "health", "milo", "money", "devices", "likes", "people"]   # locked ones are skipped
 TEACH = os.environ.get("ALF_TEACH", "/config/teach.json")   # his private rules (addon_config folder, never in git)
+CHARACTER = os.environ.get("ALF_CHARACTER", "/config/character.md")   # who Alf is and how he talks (his yes 25 Dec 2026), private
 WATCH = os.environ.get("ALF_WATCH", "/config/watch.json")   # his main devices for Alf to look at (his yes 25 Dec 2026), private
 SUMMARY_MAX_CHARS = 6000      # keeps a learning step inside the brain's 8192 reading space now he sees many devices
 ALLOWED_IPS = {"172.30.32.2", "172.30.32.1"}   # only Home Assistant (its ingress, and the My Alf app's my_alf part) may talk to the API
@@ -547,10 +548,19 @@ def brain_place():
     return "mini PC", opts.get("ollama_url", "http://76e18fb5-ollama:11434"), opts.get("model", "qwen3.5:4b")
 
 
-def ask_alf(prompt, json_mode=True, gentle=False):
-    place, url, model = brain_place()
+def character():
+    """Alf's character sheet; read fresh each chat so a new version works without a restart."""
     try:
-        return _ask_alf(prompt, json_mode, gentle, place, url, model)
+        with open(CHARACTER, encoding="utf-8") as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def ask_alf(prompt, json_mode=True, gentle=False, system="", place_now=None):
+    place, url, model = place_now or brain_place()
+    try:
+        return _ask_alf(prompt, json_mode, gentle, place, url, model, system)
     except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as e:
         if place != "laptop":
             raise
@@ -558,13 +568,14 @@ def ask_alf(prompt, json_mode=True, gentle=False):
         LAPTOP_SEEN.update({"t": time.time(), "up": False})
         opts = options()
         return _ask_alf(prompt, json_mode, gentle, "mini PC", opts.get("ollama_url", "http://76e18fb5-ollama:11434"),
-                        opts.get("model", "qwen3.5:4b"))
+                        opts.get("model", "qwen3.5:4b"), system)
 
 
-def _ask_alf(prompt, json_mode, gentle, place, url, model):
+def _ask_alf(prompt, json_mode, gentle, place, url, model, system=""):
+    messages = ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": prompt}]
     req_body = {
         "model": model,
-        "messages": [{"role": "user", "content": prompt}],
+        "messages": messages,
         "stream": False, "think": False,
         "options": {"temperature": 0.4, "num_ctx": 8192}, "keep_alive": "5m",
     }
@@ -1042,16 +1053,32 @@ def chat_with_alf(text):
     latest = [f"- {i['name']}: {i.get('last_value')}{i.get('unit', '')} (at {str(i.get('last_checked') or '')[11:16]})"
               for i in load(LADDER, []) if i["area"] not in locked_areas() and i.get("last_value") is not None]
     recent = "\n".join(f"{c['who'].title()}: {c['text']}" for c in chat[-9:-1])
-    prompt = ("You are Alf, a friendly helper who is learning about Michael and his flat in the UK. You can only LOOK at the "
-              "home, never switch or change anything; if he asks you to change something, say kindly that you can only look. "
-              "Answer in plain, short UK English (at most 4 sentences). Never guess: if you do not know, say so and ask him. "
-              + lock_line() + "Only say what is written below: never make up details "
-              "(for example about Milo or where anyone is). The readings are measurements, not settings. "
-              f"It is now {now_uk():%A %d %B, %H:%M} UK time.\n\nWhat you remember about him:\n" + "\n".join("- " + m for m in remembered)
-              + "\n\nLatest readings:\n" + ("\n".join(latest) or "- none yet") + "\n\nThe chat so far:\n" + (recent or "(new chat)")
-              + f"\n\nMichael: {text}\nAlf:")
+    here = brain_place()
+    sheet = character() if here[0] == "laptop" else ""   # 0.5.0: the full character only on the laptop's bigger brain (the small one mixed it up, 25 Dec tests)
+    if sheet:
+        # the character sheet goes first and never changes, so the brain can keep it ready between chats; the clock goes last
+        system = sheet + (
+            "\n\nRULES FOR THIS CHAT: You can only LOOK at the home, never switch or change anything. "
+            "Never guess: if you do not know, say so and ask him. Only say what is written in the message: never make up details "
+            "(for example about Milo or where anyone is). The readings are measurements, not settings. If something is not in the "
+            "Latest readings, say you cannot see it yet, never that it is on or off. The date and time you are given are right. "
+            "Say 'Ha! I kill me!' only straight after a joke of your own. Give A/B/C choices only when you ask him a question. "
+            "Don't keep saying you can only look unless he asks you to change something. Stay in character.")
+        prompt = (lock_line() + "What you remember about him:\n" + "\n".join("- " + m for m in remembered)
+                  + "\n\nLatest readings:\n" + ("\n".join(latest) or "- none yet") + "\n\nThe chat so far:\n" + (recent or "(new chat)")
+                  + f"\n\nIt is now {now_uk():%A %d %B, %H:%M} UK time.\n\nMichael: {text}\nAlf:")
+    else:
+        system = ""
+        prompt = ("You are Alf, a friendly helper who is learning about Michael and his flat in the UK. You can only LOOK at the "
+                  "home, never switch or change anything; if he asks you to change something, say kindly that you can only look. "
+                  "Answer in plain, short UK English (at most 4 sentences). Never guess: if you do not know, say so and ask him. "
+                  + lock_line() + "Only say what is written below: never make up details "
+                  "(for example about Milo or where anyone is). The readings are measurements, not settings. "
+                  f"It is now {now_uk():%A %d %B, %H:%M} UK time.\n\nWhat you remember about him:\n" + "\n".join("- " + m for m in remembered)
+                  + "\n\nLatest readings:\n" + ("\n".join(latest) or "- none yet") + "\n\nThe chat so far:\n" + (recent or "(new chat)")
+                  + f"\n\nMichael: {text}\nAlf:")
     try:
-        answer = ask_alf(prompt, json_mode=False).strip()
+        answer = ask_alf(prompt, json_mode=False, system=system, place_now=here).strip()
     except Exception as e:
         answer = "Sorry, my brain didn't answer just then. Please try again in a minute."
         log("chat_failed", error=str(e)[:160])
@@ -1149,6 +1176,26 @@ class Api(BaseHTTPRequestHandler):
         except ValueError:
             return self.reply(400, {"error": "bad request"})
         m = re.fullmatch(r"/api/notes/([0-9a-f]{8})", path)
+        if m and data.get("mark") == "partly":
+            # 0.5.0 (his A, 25 Dec 2026): partly right = the note is kept out (wrong, with his reason) and his own right
+            # version is saved as a "You told Alf" note, so the right part is learnt and the wrong part never comes back
+            fixed = str(data.get("text") or "").strip()[:600]
+            if not fixed:
+                return self.reply(400, {"error": "the right version is needed"})
+            with LOCK:
+                notes = load(NOTES, [])
+                for n in notes:
+                    if n["id"] == m.group(1):
+                        n["status"], n["marked"], n["by"] = "wrong", stamp(), "michael"
+                        n["why"] = "Partly right. Michael's right version: " + fixed
+                        n["partly"] = True
+                        new = dict(new_note(n["area"], fixed, "told", "right"), by="michael", fixes=n["id"])
+                        notes.append(new)
+                        save(NOTES, notes)
+                        log("note_partly", id=n["id"], new=new["id"])
+                        threading.Thread(target=MEMORY.sync, daemon=True).start()
+                        return self.reply(200, {"old": n, "new": new})
+            return self.reply(404, {"error": "no such note"})
         if m and data.get("mark") in ("right", "wrong"):
             with LOCK:
                 notes = load(NOTES, [])

@@ -1,4 +1,7 @@
 # Changelog
+## 0.5.0
+- Alf's full character (his yes 25 Dec 2026): chats send his character sheet first as a fixed message and the clock last (Gemini's speed tip), with extra chat rules. Only when he thinks on the laptop's bigger brain; on the mini PC's small brain he talks as before.
+- Partly right (his A, 25 Dec 2026): a note can be marked partly right with Michael's right version. The old note is kept out (with his version as the reason) and his version becomes a "You told Alf" note.
 ## 0.4.8
 - Michael 26 Dec 2026 (his Q2 A): Alf can think on the laptop's bigger brain (settings brain_url and brain_model). When the laptop does not answer, he uses the mini PC's small brain as before, by himself. His memory stays on the mini PC.
 ## 0.4.7
