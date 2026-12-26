@@ -1,4 +1,10 @@
 # Changelog
+## 0.11.3
+- Alf's own brain (8B on the laptop) now also picks which switch Michael meant, reading his own checked request examples first (shelf his-requests). Spare-copy test: 155 of 155 right, no brain swap.
+- "The hall fan" means the fan itself; its plug only when he says plug (his answer, 26 Dec 2026).
+- Two of the same kind in one room and he did not say which (Living Room Fan / My Fan): Alf asks "which one?", then offers the one he names. Put-away devices are never a choice.
+- New shelves read in chats: UK bank holidays, every room and its devices.
+
 ## 0.11.2
 - The status page now shows the right version number.
 

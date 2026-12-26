@@ -822,10 +822,14 @@ HOUSE = HouseHistory()
 # ---------- 0.11.0 (Michael 26 Dec 2026): library shelves, any reading, switching only after his yes ----------
 LIBRARY_DIR = os.environ.get("ALF_LIBRARY", "/config/library")   # built by Claude from public downloads (his Q1 B, Q3 B, Q3 C)
 LIBRARY_FLOOR = {"ha-docs": 0.76, "examples": 0.78, "requests": 0.70}   # spare-copy tests 26 Dec 2026: house questions scored up to 0.72, HA questions 0.79-0.87
-CHAT_SHELVES = ("ha-docs", "examples")   # the request examples only help the switch check, never the chat
+CHAT_SHELVES = ("ha-docs", "examples", "uk-days", "his-devices")   # the request examples only help the switch check, never the chat
 LIBRARY_NAMES = {"ha-docs": "Home Assistant's own help pages (general, not his house)",
                  "examples": "Home Assistant examples from other people's setups (general, not his house)",
-                 "requests": "Examples of what people say and the Home Assistant action it means (general)"}
+                 "requests": "Examples of what people say and the Home Assistant action it means (general)",
+                 "his-requests": "What Michael says and which of his own devices it means (checked by Claude)",
+                 "uk-days": "UK bank holidays (gov.uk)",
+                 "ha-intents": "Home Assistant's own everyday phrases (general)",
+                 "his-devices": "Every room and the devices in it, by their names in his Home Assistant"}
 
 
 class Library:
@@ -1070,6 +1074,96 @@ def never_words_in(text):
     return fixed + own
 
 
+KIND_WORDS = {"fan", "purifier", "filter", "lamp", "light", "heater"}
+PLUG_WORDS = {"plug", "plugs", "socket", "power"}
+
+
+def _raw_words(text):
+    return set(re.findall(r"[a-z0-9]+", str(text).lower()))
+
+
+def _name(s):
+    return (s.get("attributes") or {}).get("friendly_name") or s["entity_id"]
+
+
+def _rooms(s):
+    return _raw_words(_name(s) + " " + s["entity_id"].replace("_", " ")) & ROOM_WORDS
+
+
+def _extras(s):
+    """The words that tell one device from its twin ('my', 'small', 'left'): not the room, brand, kind or plug words."""
+    return _raw_words(_name(s)) - NAME_PLAIN - ROOM_WORDS - KIND_WORDS - PLUG_WORDS - {"room", "cupboard", "lr", "b", "4"} \
+        - {"dreo", "govee", "hue", "shelly", "blueair", "tuya", "petkit", "air"}
+
+
+def _other_kind(s, text):
+    """A purifier or air filter is never a 'fan' twin unless he said purifier or filter (Blueair names contain 'Fan')."""
+    return bool({"purifier", "filter"} & _raw_words(_name(s)) - _raw_words(text))
+
+
+def device_not_plug(text, match, pick):
+    """His Q1 A (26 Dec 2026): 'the hall fan' means the fan itself; its Shelly plug only when he says plug.
+    If the brain picked a plug he did not ask for and the same room has the device itself, the program swaps to it."""
+    if PLUG_WORDS & _raw_words(text) or not PLUG_WORDS & _raw_words(_name(match)):
+        return match
+    kinds = KIND_WORDS & _raw_words(_name(match))
+    twin = [s for s in pick if s is not match and not PLUG_WORDS & _raw_words(_name(s)) and not _other_kind(s, text)
+            and s.get("state") != "unavailable"
+            and kinds & _raw_words(_name(s)) and _rooms(s) == _rooms(match)
+            and (_extras(s) & _raw_words(text) or not _extras(s) - _extras(match))]
+    if twin:
+        log("switch_plug_swapped", picked=match["entity_id"], to=twin[0]["entity_id"])
+        return twin[0]
+    return match
+
+
+def twins_of(text, match, pick):
+    """His Q2 A (26 Dec 2026): when one room has two of the same kind ('Fan' and 'My Fan' in the Living Room) and his words
+    do not say which, Alf asks. Returns the choices to ask about, the one device his words name, or [] (no twin)."""
+    if PLUG_WORDS & _raw_words(_name(match)):
+        return []
+    kinds = KIND_WORDS & _raw_words(_name(match)) & _raw_words(text)
+    if not kinds:
+        return []
+    same = [s for s in pick if s["entity_id"].split(".")[0] == match["entity_id"].split(".")[0]
+            and not PLUG_WORDS & _raw_words(_name(s)) and kinds & _raw_words(_name(s)) and _rooms(s) == _rooms(match)
+            and not ACCESSORY.search(_name(s)) and not _other_kind(s, text)
+            and (s is match or s.get("state") != "unavailable")]   # put away for the winter (Hall Small Fan) = not a choice
+    if len(same) < 2:
+        return []
+    said = _raw_words(text)
+    named = [s for s in same if _extras(s) and _extras(s) <= said]
+    if len(named) == 1:
+        return named[0]   # his words name exactly one of them ('my fan'): that one, whatever the brain picked
+    return same if not named else named
+
+
+def answer_which(text, chat):
+    """His answer to Alf's 'which one?' (within 5 minutes): the choice his words name becomes the usual offer."""
+    last = next((c for c in reversed(chat[:-1]) if c["who"] == "alf"), None)
+    if not last or not last.get("which") or last.get("which_done"):
+        return None
+    try:
+        if now_uk() - datetime.fromisoformat(last["t"]) > timedelta(minutes=OFFER_MINUTES):
+            return None
+    except (KeyError, ValueError):
+        return None
+    said = _raw_words(text)
+    hit = [o for o in last["which"] if _extras({"entity_id": o["entity_id"], "attributes": {"friendly_name": o["name"]}}) <= said
+           and _extras({"entity_id": o["entity_id"], "attributes": {"friendly_name": o["name"]}})]
+    if not hit and said & {"other", "plain", "normal", "big", "first"}:
+        hit = [o for o in last["which"] if not _extras({"entity_id": o["entity_id"], "attributes": {"friendly_name": o["name"]}})]
+    if len(hit) != 1:
+        return None
+    last["which_done"] = True
+    o = hit[0]
+    if gate(o["entity_id"], o["name"]) == "never":
+        return {"who": "alf", "text": f"I'm not allowed to switch the {o['name']}, pal. It's on my never list.", "t": stamp()}
+    log("switch_offered", entity_id=o["entity_id"], service=o["service"], after="which")
+    return {"who": "alf", "text": f"Shall I turn the {o['name']} {o['words']}? Say yes and I'll do it.", "t": stamp(),
+            "offer": dict(o, t=stamp())}
+
+
 def find_switch(text, candidates):
     """Ask the brain (JSON, cold) whether he asked to switch one of the candidate things. The program checks the
     answer: the entity must be one of the candidates and the action one of its own two."""
@@ -1082,8 +1176,10 @@ def find_switch(text, candidates):
         return None
     lines = "\n".join(f"{s['entity_id']} '{(s.get('attributes') or {}).get('friendly_name', '')}' = {s.get('state')}" for s in pick)
     qv = embed([text[:300]], "search_query: ")   # 0.11.0 (his Q3 C): the HA-trained brains' examples, as a guide
-    shown = LIBRARY.search(qv[0] if qv else None, limit=3, shelves=("requests",))
-    guide = ("Examples from other homes (other devices, only to show the idea):\n" + "\n".join(p["text"] for _, p in shown) + "\n\n") if shown else ""
+    mine = LIBRARY.search(qv[0] if qv else None, limit=3, shelves=("his-requests",))   # 0.11.3 (his Q2 A): his own first
+    shown = mine or LIBRARY.search(qv[0] if qv else None, limit=3, shelves=("requests",))
+    guide = (("Examples from Michael's own home (checked):\n" if mine else "Examples from other homes (other devices, only to show the idea):\n")
+             + "\n".join(p["text"] for _, p in shown) + "\n\n") if shown else ""
     try:
         got = ask_alf(guide + "Michael said: " + json.dumps(text) + "\nDevices:\n" + lines +
                       '\nDoes he ask to switch exactly one of these devices on or off (or open/close)? Answer JSON only: '
@@ -1102,6 +1198,15 @@ def find_switch(text, candidates):
     match = next((s for s in pick if s["entity_id"] == eid), None)
     if not match or action not in ("on", "off"):
         return None
+    match = device_not_plug(text, match, pick)   # 0.11.3 (his Q1 A 26 Dec): the fan itself, its plug only if he says plug
+    which = twins_of(text, match, pick)           # 0.11.3 (his Q2 A): two fans in one room and he did not say which = ask
+    if isinstance(which, dict):
+        match, which = which, []
+    if which:
+        on, off = SWITCH_DOMAINS[match["entity_id"].split(".")[0]]
+        return {"which": [{"entity_id": s["entity_id"], "name": (s.get("attributes") or {}).get("friendly_name") or s["entity_id"],
+                           "service": on if action == "on" else off, "words": action, "state": s.get("state")} for s in which]}
+    eid = match["entity_id"]
     if not names_his_thing(text, (match.get("attributes") or {}).get("friendly_name") or eid):
         log("switch_pick_refused", entity_id=eid, why="not the thing he named")
         return None
@@ -1320,7 +1425,8 @@ def brain_place():
     return "mini PC", opts.get("ollama_url", "http://76e18fb5-ollama:11434"), opts.get("model", "qwen3.5:4b")
 
 
-SWITCH_MODEL = "hf.co/your-model-man/qwen3.5-4b-home-assistant:Q4_K_M"
+SWITCH_MODEL = ""   # 0.11.3 (his Q2 A 26 Dec 2026): Alf's own 8B picks too (teacher test: 155/155 with his own examples);
+                   # was "hf.co/your-model-man/qwen3.5-4b-home-assistant:Q4_K_M" (the 4B swap cost about 8 s a pick)
 
 
 def switch_place():
@@ -1329,7 +1435,7 @@ def switch_place():
     the talking, and the gate and never list still check every pick. Laptop off = Alf's usual brain picks."""
     place, url, model = brain_place()
     if place == "laptop":
-        return place, url, (options().get("switch_model") or SWITCH_MODEL).strip()
+        return place, url, (options().get("switch_model") or SWITCH_MODEL or model).strip()
     return place, url, model
 
 
@@ -1840,6 +1946,13 @@ def chat_with_alf(text):
         return {"error": "nothing to say"}
     chat = load(CHAT, [])
     chat.append({"who": "michael", "text": text, "t": stamp()})
+    picked = answer_which(text, chat)   # 0.11.3: his answer to Alf's 'which one?'
+    if picked:
+        chat.append(picked)
+        with LOCK:
+            save(CHAT, chat[-300:])
+        log("chat", chars=len(text), which_answer=True)
+        return {"chat": chat[-60:]}
     said = answer_offer(text, chat)   # 0.11.0: his yes or no to Alf's last offer to switch something
     if said is not None:
         chat.append({"who": "alf", "text": said, "t": stamp()})
@@ -1907,6 +2020,12 @@ def chat_with_alf(text):
         line["text"] = (f"I'm not allowed to touch anything to do with the {banned[0]}, pal. It's on my never list. "
                         "Only you can change that list, in My Alf.")
         log("switch_never", words=banned[:3])
+    if want and want.get("which"):   # 0.11.3 (his Q2 A): two of the same in one room and he did not say which
+        names = [o["name"] for o in want["which"]]
+        line["text"] = "Which one, pal: " + ", ".join(f"the {n}" for n in names[:-1]) + f" or the {names[-1]}?"
+        line["which"] = want["which"]
+        log("switch_which", choices=[o["entity_id"] for o in want["which"]])
+        want = None
     if want:
         g = gate(want["entity_id"], want["name"])
         if g == "never":
