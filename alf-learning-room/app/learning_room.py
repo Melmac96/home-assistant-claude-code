@@ -46,7 +46,7 @@ ENGINE = os.path.join(DATA, "engine.jsonl")
 CHAT = os.path.join(DATA, "chat.json")
 MEMORY_DIR = os.path.join(DATA, "memory")
 APPS_DIR = os.path.join(DATA, "apps")   # facts from Michael's own My apps, sent in by Home Assistant every 15 min (his yes 25 Dec 2026)
-VERSION = "0.4.7"
+VERSION = "0.4.8"
 
 AREAS = {
     "day": "You and your day",
@@ -526,20 +526,54 @@ def most_like(vec, vecs):
     return max((likeness(vec, v) for v in vecs), default=0.0)
 
 
-def ask_alf(prompt, json_mode=True, gentle=False):
+LAPTOP_SEEN = {"t": 0.0, "up": False}
+
+
+def brain_place():
+    """0.4.8 (26 Dec 2026, his Q2 A): Alf thinks on the laptop's bigger brain when it answers, otherwise on the
+    mini PC's small brain. Memory (meanings, memory library) always stays on the mini PC."""
     opts = options()
+    url = (opts.get("brain_url") or "").strip()
+    if url:
+        if time.time() - LAPTOP_SEEN["t"] > 60:
+            try:
+                with urllib.request.urlopen(url.rstrip("/") + "/api/version", timeout=3):
+                    LAPTOP_SEEN["up"] = True
+            except Exception:
+                LAPTOP_SEEN["up"] = False
+            LAPTOP_SEEN["t"] = time.time()
+        if LAPTOP_SEEN["up"]:
+            return "laptop", url, opts.get("brain_model") or opts.get("model", "qwen3.5:4b")
+    return "mini PC", opts.get("ollama_url", "http://76e18fb5-ollama:11434"), opts.get("model", "qwen3.5:4b")
+
+
+def ask_alf(prompt, json_mode=True, gentle=False):
+    place, url, model = brain_place()
+    try:
+        return _ask_alf(prompt, json_mode, gentle, place, url, model)
+    except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as e:
+        if place != "laptop":
+            raise
+        log("laptop_brain_failed", error=str(e)[:160])
+        LAPTOP_SEEN.update({"t": time.time(), "up": False})
+        opts = options()
+        return _ask_alf(prompt, json_mode, gentle, "mini PC", opts.get("ollama_url", "http://76e18fb5-ollama:11434"),
+                        opts.get("model", "qwen3.5:4b"))
+
+
+def _ask_alf(prompt, json_mode, gentle, place, url, model):
     req_body = {
-        "model": opts.get("model", "qwen3.5:4b"),
+        "model": model,
         "messages": [{"role": "user", "content": prompt}],
         "stream": False, "think": False,
         "options": {"temperature": 0.4, "num_ctx": 8192}, "keep_alive": "5m",
     }
-    if gentle:
+    if gentle and place == "mini PC":
         req_body["options"]["num_thread"] = GENTLE_THREADS
     if json_mode:
         req_body["format"] = "json"
     body = json.dumps(req_body).encode()
-    req = urllib.request.Request(opts.get("ollama_url", "http://76e18fb5-ollama:11434").rstrip("/") + "/api/chat",
+    req = urllib.request.Request(url.rstrip("/") + "/api/chat",
                                  data=body, method="POST", headers={"Content-Type": "application/json"})
     with urllib.request.urlopen(req, timeout=900) as r:
         out = json.load(r)
@@ -551,7 +585,7 @@ def ask_alf(prompt, json_mode=True, gentle=False):
                            "words_per_second": round(ev / (evd / 1e9) / 1.3, 1),
                            "reading_tokens_per_second": round(pe / (ped / 1e9), 1) if pe and ped else None,
                            "answer_tokens": ev, "question_tokens": pe,
-                           "seconds": round((out.get("total_duration") or 0) / 1e9, 1)})
+                           "seconds": round((out.get("total_duration") or 0) / 1e9, 1), "brain": model, "where": place})
         set_status(last_speed=dict(LAST_SPEED))
     content = out["message"]["content"]
     return json.loads(content) if json_mode else content
@@ -840,7 +874,7 @@ def engine_report():
     except Exception:
         brains = []
     return {"now": now, "last_24h": day, "graph": hist[-144:], "speed": LAST_SPEED, "brains_installed": brains,
-            "brain_in_use": options().get("model", "qwen3.5:4b"), "version": VERSION}
+            "brain_in_use": brain_place()[2], "brain_where": brain_place()[0], "version": VERSION}
 
 
 # ---------- Plain counting (Michael 25 Dec 2026): code works out the exact times, the brain only words them ----------

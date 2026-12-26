@@ -1,4 +1,6 @@
 # Changelog
+## 0.4.8
+- Michael 26 Dec 2026 (his Q2 A): Alf can think on the laptop's bigger brain (settings brain_url and brain_model). When the laptop does not answer, he uses the mini PC's small brain as before, by himself. His memory stays on the mini PC.
 ## 0.4.7
 - Michael 26 Dec 2026 (his Q1 C, Q2 A, Q3 A): Claude Code may answer Alf's questions and mark his notes, only from Michael's own notes and records. Its answers are saved as "Claude answered from Michael's own notes and records"; every mark records who made it ("by"), so Michael can see and change it.
 - A note marked wrong can carry the reason ("why"); Alf now sees WHY each wrong note is wrong, not only that it is wrong.
