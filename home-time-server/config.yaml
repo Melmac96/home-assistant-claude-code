@@ -1,0 +1,14 @@
+name: "Home Time Server"
+version: "0.1.0"
+slug: "home-time-server"
+description: "Gives the flat's devices the time from the Mini PC, so clocks and schedules keep working with no internet (Michael's Q2 B, 26 Dec 2026)."
+url: "https://github.com/Melmac96/home-assistant-claude-code"
+arch:
+  - aarch64
+  - amd64
+startup: services
+boot: auto
+init: false
+# Port 123 (time) on the Mini PC's own address, 192.168.1.168. Only answers the house network.
+host_network: true
+watchdog: "udp://[HOST]:123"
