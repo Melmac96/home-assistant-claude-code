@@ -18,6 +18,7 @@ Data lives in /data (the add-on's own folder, inside Home Assistant backups):
 Home Assistant's own history; the brain only puts them into words), the mem0 memory library, and a chat.
 """
 import difflib
+import hashlib
 import json
 import os
 import random
@@ -48,7 +49,7 @@ MEMORY_DIR = os.path.join(DATA, "memory")
 NORMALS = os.path.join(DATA, "normals.json")   # 0.7.0: each reading's normal range for each hour of the day
 UNUSUAL = os.path.join(DATA, "unusual.json")   # 0.7.0: readings outside their normal range, and what Claude said about each
 APPS_DIR = os.path.join(DATA, "apps")   # facts from Michael's own My apps, sent in by Home Assistant every 15 min (his yes 25 Dec 2026)
-VERSION = "0.9.2"
+VERSION = "0.10.0"
 
 AREAS = {
     "day": "You and your day",
@@ -77,6 +78,9 @@ BUSY_PROCESSOR = 60            # skip a step while the mini PC is busier than th
 FOCUS_ORDER = ["day", "home", "health", "milo", "money", "devices", "likes", "people"]   # locked ones are skipped
 TEACH = os.environ.get("ALF_TEACH", "/config/teach.json")   # his private rules (addon_config folder, never in git)
 CHARACTER = os.environ.get("ALF_CHARACTER", "/config/character.md")   # who Alf is and how he talks (his yes 25 Dec 2026), private
+HISTORY = os.environ.get("ALF_HISTORY", "/config/history.json")   # 0.10.0: the house history Claude writes (his A 26 Dec 2026), private
+HISTORY_VECS = os.path.join(DATA, "history_vecs.json")   # meaning of each history entry, worked out once
+HISTORY_FLOOR = 0.60           # an entry is only used when it is this close in meaning to what he asked
 WATCH = os.environ.get("ALF_WATCH", "/config/watch.json")   # his main devices for Alf to look at (his yes 25 Dec 2026), private
 SUMMARY_MAX_CHARS = 6000      # keeps a learning step inside the brain's 8192 reading space now he sees many devices
 ALLOWED_IPS = {"172.30.32.2", "172.30.32.1"}   # only Home Assistant (its ingress, and the My Alf app's my_alf part) may talk to the API
@@ -539,6 +543,7 @@ def hourly_look():
     set_status(last_hourly=stamp(), next_look=(now_uk() + timedelta(minutes=LOOK_EVERY_MIN)).isoformat(timespec="seconds"),
                learning_now="Resting until the next look")
     log("hourly_look", kept=len(rows))
+    threading.Thread(target=HOUSE.refresh, daemon=True).start()   # 0.10.0: picks up Claude's new history entries
     try:
         check_unusual(rows)
     except Exception as e:
@@ -623,6 +628,8 @@ def check_unusual(rows):
                 u["peak"] = max(u["peak"], v) if way == "high" else min(u["peak"], v)
                 if u["status"] == "watching" and u["looks"] >= UNUSUAL_LOOKS:
                     u["status"] = "open"
+                    u["history"] = [i["id"] + ": " + i.get("title", "") + ": " + i["text"]
+                                    for i in HOUSE.search(f"{n['name']} {'high' if way == 'high' else 'low'} fault")][:2]   # 0.10.0: what happened before, for Claude
                     log("unusual", name=n["name"], way=way, value=v)
             else:
                 if u:
@@ -720,13 +727,13 @@ def too_alike(text, seen):
     return t in seen or any(difflib.SequenceMatcher(None, t, x).ratio() > 0.7 for x in seen)
 
 
-def embed(texts):
+def embed(texts, prefix="clustering: "):
     """Meaning of each text from the memory model (nomic-embed-text); None if it is not there."""
     if not texts:
         return []
     try:
         body = json.dumps({"model": options().get("memory_model", "nomic-embed-text"),
-                           "input": ["clustering: " + t for t in texts]}).encode()
+                           "input": [prefix + t for t in texts]}).encode()
         req = urllib.request.Request(options().get("ollama_url", "http://76e18fb5-ollama:11434").rstrip("/") + "/api/embed",
                                      data=body, method="POST", headers={"Content-Type": "application/json"})
         with urllib.request.urlopen(req, timeout=120) as r:
@@ -744,6 +751,65 @@ def likeness(a, b):
 
 def most_like(vec, vecs):
     return max((likeness(vec, v) for v in vecs), default=0.0)
+
+
+class HouseHistory:
+    """0.10.0 (Michael 26 Dec 2026, his A): the house history Claude writes from our change log, device notes and old
+    chat notes: one short entry per fault and fix, per room, device or app. Its own shelf, apart from what Alf learnt
+    about him. Read again whenever Claude changes the file (no restart); the chat and the unusual check look it up."""
+
+    def __init__(self):
+        self.items, self.vecs, self.mtime, self._lock = [], {}, 0.0, threading.Lock()
+
+    def refresh(self):
+        if not self._lock.acquire(blocking=False):
+            return
+        try:
+            try:
+                mt = os.path.getmtime(HISTORY)
+            except OSError:
+                self.items, self.mtime = [], 0.0
+                return
+            if mt == self.mtime and all(i["id"] in self.vecs for i in self.items):
+                return
+            with open(HISTORY, encoding="utf-8") as f:
+                items = [i for i in json.load(f).get("entries", []) if i.get("id") and i.get("text")]
+            cache = load(HISTORY_VECS, {})
+            key = lambda i: hashlib.sha1((i.get("title", "") + "\n" + i["text"]).encode()).hexdigest()[:16]
+            todo = [i for i in items if (cache.get(i["id"]) or {}).get("h") != key(i)]
+            for n in range(0, len(todo), 16):
+                part = todo[n:n + 16]
+                got = embed([i.get("title", "") + ". " + i["text"] for i in part], "search_document: ")
+                if not got:
+                    break
+                for i, v in zip(part, got):
+                    cache[i["id"]] = {"h": key(i), "v": v}
+            ids = {i["id"] for i in items}
+            cache = {k: v for k, v in cache.items() if k in ids}
+            save(HISTORY_VECS, cache)
+            self.items, self.vecs, self.mtime = items, {k: v["v"] for k, v in cache.items()}, mt
+            set_status(history_entries=len(items), history_ready=len(self.vecs), history_checked=stamp())
+        except Exception as e:
+            log("history_failed", error=str(e)[:200])
+        finally:
+            self._lock.release()
+
+    def search(self, text, limit=3):
+        if not self.vecs or not str(text or "").strip():
+            return []
+        got = embed([str(text)[:600]], "search_query: ")
+        if not got:
+            return []
+        scored = sorted(((likeness(got[0], self.vecs[i["id"]]), i) for i in self.items if i["id"] in self.vecs),
+                        key=lambda x: -x[0])
+        return [i for score, i in scored[:limit] if score >= HISTORY_FLOOR]
+
+
+HOUSE = HouseHistory()
+
+
+def history_lines(entries):
+    return "\n".join(f"- {i.get('title', '')}: {i['text']}" for i in entries)
 
 
 LAPTOP_SEEN = {"t": 0.0, "up": False}
@@ -1272,6 +1338,10 @@ def chat_with_alf(text):
     latest = [f"- {i['name']}: {i.get('last_value')}{i.get('unit', '')} (at {str(i.get('last_checked') or '')[11:16]})"
               for i in load(LADDER, []) if i["area"] not in locked_areas() and i.get("last_value") is not None]
     recent = "\n".join(f"{c['who'].title()}: {c['text']}" for c in chat[-9:-1])
+    past = HOUSE.search(text)   # 0.10.0: the house history, only entries close to what he asked
+    past_part = ("\n\nClaude's house records that match his question (true; answer from them in plain words, keep their dates "
+                 "exactly, add nothing; they tell what happened then, not how things are now; they say 'Michael', you say 'you'; "
+                 "if they do not answer his question, say you don't know):\n" + history_lines(past)) if past else ""
     here = brain_place()
     sheet = character() if here[0] == "laptop" else ""   # 0.5.0: the full character only on the laptop's bigger brain (the small one mixed it up, 25 Dec tests)
     if sheet:
@@ -1284,7 +1354,8 @@ def chat_with_alf(text):
             "Say 'Ha! I kill me!' only straight after a joke of your own. Give A/B/C choices only when you ask him a question. "
             "Don't keep saying you can only look unless he asks you to change something. Stay in character.")
         prompt = (lock_line() + "What you remember about him:\n" + "\n".join("- " + m for m in remembered)
-                  + "\n\nLatest readings:\n" + ("\n".join(latest) or "- none yet") + "\n\nThe chat so far:\n" + (recent or "(new chat)")
+                  + "\n\nLatest readings:\n" + ("\n".join(latest) or "- none yet") + past_part
+                  + "\n\nThe chat so far:\n" + (recent or "(new chat)")
                   + f"\n\nIt is now {now_uk():%A %d %B, %H:%M} UK time.\n\nMichael: {text}\nAlf:")
     else:
         system = ""
@@ -1294,7 +1365,8 @@ def chat_with_alf(text):
                   + lock_line() + "Only say what is written below: never make up details "
                   "(for example about Milo or where anyone is). The readings are measurements, not settings. "
                   f"It is now {now_uk():%A %d %B, %H:%M} UK time.\n\nWhat you remember about him:\n" + "\n".join("- " + m for m in remembered)
-                  + "\n\nLatest readings:\n" + ("\n".join(latest) or "- none yet") + "\n\nThe chat so far:\n" + (recent or "(new chat)")
+                  + "\n\nLatest readings:\n" + ("\n".join(latest) or "- none yet") + past_part
+                  + "\n\nThe chat so far:\n" + (recent or "(new chat)")
                   + f"\n\nMichael: {text}\nAlf:")
     try:
         answer = ask_alf(prompt, json_mode=False, system=system, place_now=here).strip()
@@ -1304,7 +1376,7 @@ def chat_with_alf(text):
     chat.append({"who": "alf", "text": answer[:2000], "t": stamp(), "speed": LAST_SPEED.get("words_per_second")})
     with LOCK:
         save(CHAT, chat[-300:])
-    log("chat", chars=len(text))
+    log("chat", chars=len(text), history_used=len(past))
     threading.Thread(target=chat_facts, daemon=True).start()
     return {"chat": chat[-60:]}
 
@@ -1921,6 +1993,7 @@ if __name__ == "__main__":
     set_status(started=stamp(), learning_now="Starting up")
     log("started", version=VERSION)
     threading.Thread(target=MEMORY.start, daemon=True).start()
+    threading.Thread(target=HOUSE.refresh, daemon=True).start()
     threading.Thread(target=scheduler, daemon=True).start()
     threading.Thread(target=talk_loop, daemon=True).start()
     ThreadingHTTPServer(("0.0.0.0", 8099), Api).serve_forever()

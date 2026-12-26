@@ -1,4 +1,8 @@
 # Changelog
+## 0.10.0
+
+- House history: a private shelf of short entries Claude writes (what went wrong in the home and what fixed it). Alf looks it up in chats and adds it to unusual readings for Claude. Re-read whenever the file changes, no restart.
+
 ## 0.9.2
 
 - A chat line with no new facts is marked as looked at, so it is not asked about again every 30 seconds.
