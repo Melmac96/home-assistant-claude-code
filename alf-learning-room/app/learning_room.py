@@ -51,7 +51,7 @@ MEMORY_DIR = os.path.join(DATA, "memory")
 NORMALS = os.path.join(DATA, "normals.json")   # 0.7.0: each reading's normal range for each hour of the day
 UNUSUAL = os.path.join(DATA, "unusual.json")   # 0.7.0: readings outside their normal range, and what Claude said about each
 APPS_DIR = os.path.join(DATA, "apps")   # facts from Michael's own My apps, sent in by Home Assistant every 15 min (his yes 25 Dec 2026)
-VERSION = "0.11.6"
+VERSION = "0.11.7"
 
 AREAS = {
     "day": "You and your day",
@@ -1852,10 +1852,56 @@ ONE_TIME = re.compile(r"\b\d{1,2}:\d{2}\b|\b(last|past|over the last) (few|two|t
                       r"\b(today|tonight|this morning|last night|yesterday|right now|currently|on night)\b", re.I)
 
 
+DAY_APPS = {"tablets", "sleephistory", "health", "watched", "takeaway"}   # 0.11.7: apps that send one line per day or event
+DATE_IN = re.compile(r"\b(\d{1,2}) (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)", re.I)
+MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
+DAY_TOPICS = re.compile(r"\b(tablets?|pills?|medicines?|meds|slept|sleep|nap|naps|bed|watched|film|takeaways?|ordered)\b", re.I)
+
+
+def day_log(n):
+    """0.11.7 (his A, 26 Dec 2026): a dated line from a day-by-day app (tablets taken on 24 Dec, last night's sleep).
+    The meaning search cannot tell 24 Dec from 26 Dec, so these stay out of the long memory and are found by date."""
+    return n.get("source") == "app" and n.get("app") in DAY_APPS and bool(DATE_IN.search(n.get("text", "")))
+
+
 def one_time_reading(n):
     """0.11.6 (his Q1 A, 26 Dec 2026, Gemini's tip): Alf's own notes about one time or the last few hours (a spike at
-    19:16, last night's sleep) stay out of the long memory; readings are looked up live. His own and his apps' facts stay in."""
-    return n.get("source") == "alf" and bool(ONE_TIME.search(n.get("text", "")))
+    19:16, last night's sleep) stay out of the long memory; readings are looked up live. 0.11.7: also his apps' day logs."""
+    return (n.get("source") == "alf" and bool(ONE_TIME.search(n.get("text", "")))) or day_log(n)
+
+
+def dates_asked(text):
+    """The days his words are about: 'today', 'yesterday', 'last night', a weekday, or '24 Dec' / '24th December'.
+    A day-log topic with no day named = today and yesterday."""
+    t, today = text.lower(), now_uk().date()
+    days = set()
+    if re.search(r"\b(today|tonight|this morning|this afternoon)\b", t):
+        days.add(today)
+    if re.search(r"\b(yesterday|last night)\b", t):
+        days |= {today - timedelta(days=1)} | ({today} if "last night" in t else set())
+    for i, w in enumerate(["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]):
+        if re.search(rf"\b{w}\b", t):
+            days.add(today - timedelta(days=(today.weekday() - i) % 7))
+    for d, m in re.findall(r"\b(\d{1,2})(?:st|nd|rd|th)? (jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)", t):
+        try:
+            y = today.year if (MONTHS.index(m), int(d)) <= (today.month - 1, today.day) else today.year - 1
+            days.add(today.replace(year=y, month=MONTHS.index(m) + 1, day=int(d)))
+        except ValueError:
+            pass
+    if not days and DAY_TOPICS.search(t):
+        days = {today, today - timedelta(days=1)}
+    return sorted(days)
+
+
+def day_lines(text, limit=24):
+    """His apps' day-log lines for the days he asked about."""
+    days = dates_asked(text)
+    if not days:
+        return [], []
+    want = {f"{d.day} {d.strftime('%b').lower()}" for d in days}
+    out = [n["text"] for n in load(NOTES, []) if n["status"] == "right" and day_log(n)
+           and any(f"{int(a)} {b.lower()[:3]}" in want for a, b in DATE_IN.findall(n["text"]))]
+    return days, out[-limit:]
 
 
 class AlfMemory:
@@ -1990,6 +2036,14 @@ def chat_with_alf(text):
     past_part = ("\n\nClaude's house records that match his question (true; answer from them in plain words, keep their dates "
                  "exactly, add nothing; they tell what happened then, not how things are now; they say 'Michael', you say 'you'; "
                  "if they do not answer his question, say you don't know):\n" + history_lines(past)) if past else ""
+    days, dlines = day_lines(text)   # 0.11.7 (his A): day logs found by date, never by the meaning search
+    if dlines:
+        found_part += ("\n\nFrom his own apps' day-by-day logs for " + ", ".join(f"{d:%A %d %B}" for d in days)
+                       + " (true; only these days; if what he asks about is not here, say you cannot see it for that day):\n"
+                       + "\n".join("- " + x for x in dlines))
+    elif days and DAY_TOPICS.search(text):
+        found_part += ("\n\nHis apps' day-by-day logs have nothing for " + ", ".join(f"{d:%A %d %B}" for d in days)
+                       + ": say you cannot see it for that day, never guess.")
     here = brain_place()
     sheet = character() if here[0] == "laptop" else ""   # 0.5.0: the full character only on the laptop's bigger brain (the small one mixed it up, 25 Dec tests)
     if sheet:

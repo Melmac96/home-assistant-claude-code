@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.11.7
+- Day-by-day lines from his apps (tablets, sleep, health, watched, takeaways) leave the long memory; when he asks about a day (today, last night, Tuesday, 24 Dec) Alf reads that day's lines by date (Michael's A).
+
 ## 0.11.6
 - Alf's own notes about one time or the last few hours (a spike, last night's sleep) stay out of his long memory; readings are looked up live (Gemini's tip, Michael's yes).
 
