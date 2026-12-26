@@ -1,4 +1,7 @@
 # Changelog
+## 0.11.4
+- Status shows the right version.
+
 ## 0.11.3
 - Alf's own brain (8B on the laptop) now also picks which switch Michael meant, reading his own checked request examples first (shelf his-requests). Spare-copy test: 155 of 155 right, no brain swap.
 - "The hall fan" means the fan itself; its plug only when he says plug (his answer, 26 Dec 2026).
