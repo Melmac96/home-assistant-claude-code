@@ -1,4 +1,6 @@
 # Changelog
+## 0.6.0
+- Alf's bigger memory, step 1: the laptop brain pulls new facts out of what Michael says in the chat (up to 5 a message, health/money and other locked areas left out). Each one goes on his "to check" list as a chat note, so nothing reaches Alf's memory until he marks it right. Already-known or marked-wrong facts are left out. Laptop only: lines said while it is off wait until it is back.
 ## 0.5.2
 - The weekly Clever test scores (clever.json, written each week from the mini PC side) are shown in the status, so My Alf can draw the score graph.
 ## 0.5.1

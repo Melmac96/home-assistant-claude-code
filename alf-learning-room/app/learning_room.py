@@ -46,7 +46,7 @@ ENGINE = os.path.join(DATA, "engine.jsonl")
 CHAT = os.path.join(DATA, "chat.json")
 MEMORY_DIR = os.path.join(DATA, "memory")
 APPS_DIR = os.path.join(DATA, "apps")   # facts from Michael's own My apps, sent in by Home Assistant every 15 min (his yes 25 Dec 2026)
-VERSION = "0.5.2"
+VERSION = "0.6.0"
 
 AREAS = {
     "day": "You and your day",
@@ -83,6 +83,11 @@ ALLOWED_IPS = {"172.30.32.2", "172.30.32.1"}   # only Home Assistant (its ingres
 CLAUDE_HOST = "289857c9-my-claude-code-ui"
 RULES = os.environ.get("ALF_RULES", "/config/rules.json")   # extra rules Claude Code gave Alf, each with its why (private)
 CLEVER = os.environ.get("ALF_CLEVER", "/config/clever.json")   # weekly Clever test scores from the mini PC side (scores only, 0.5.2)
+# 0.6.0 (Michael 26 Dec 2026, Alf's bigger memory, agreed order step 1): the laptop brain pulls new facts out of what
+# Michael says in the chat. Only on the laptop (the mini PC took 232 s for one sentence, 25 Dec). Each fact goes on his
+# "to check" list like any note Alf works out himself, so nothing reaches Alf's memory until Michael marks it right.
+CHAT_FACTS_MAX = 5            # at most this many facts from one message
+CHAT_FACTS_BATCH = 5          # messages looked at in one go (older ones wait for the next pass)
 
 LOCK = threading.Lock()
 
@@ -1087,7 +1092,103 @@ def chat_with_alf(text):
     with LOCK:
         save(CHAT, chat[-300:])
     log("chat", chars=len(text))
+    threading.Thread(target=chat_facts, daemon=True).start()
     return {"chat": chat[-60:]}
+
+
+# ---------- Facts from the chat (0.6.0, see CHAT_FACTS_MAX) ----------
+CHAT_FACTS_BUSY = threading.Lock()
+
+
+def chat_facts():
+    """Look at Michael's chat lines not looked at yet and pull out new facts about him, his home, Milo or his day.
+    Laptop only: when it is off the lines wait (the scheduler tries again every 30 s). One pass at a time."""
+    if not CHAT_FACTS_BUSY.acquire(blocking=False):
+        return
+    try:
+        _chat_facts()
+    except Exception as e:
+        log("chat_facts_failed", error=str(e)[:200])
+    finally:
+        CHAT_FACTS_BUSY.release()
+
+
+def _chat_facts():
+    chat = load(CHAT, [])
+    todo = [i for i, c in enumerate(chat) if c.get("who") == "michael" and not c.get("facts")]
+    if not todo:
+        return
+    here = brain_place()
+    if here[0] != "laptop":
+        return
+    todo = todo[-CHAT_FACTS_BATCH:]
+    locked = locked_areas()
+    open_areas = {k: v for k, v in AREAS.items() if k not in locked}
+    started = time.time()
+    found = []
+    for i in todo:
+        # only Alf's line just before, so a short answer like "yes, every day" makes sense; Michael's older lines were
+        # looked at already and confused the brain (26 Dec test: it gave a fact from the line before instead)
+        before = chat[i - 1]["text"] if i and chat[i - 1].get("who") == "alf" else ""
+        prompt = (
+            "Michael is talking to Alf, the helper who is learning about him and his flat in the UK. "
+            "Pull out NEW facts that Michael himself says about him, his home, his devices, Milo (his Jack Russell), "
+            "his day, the people in his life or what he likes. Rules: (1) Only what MICHAEL says in his last message, never "
+            "what Alf said. (2) Only facts that stay true for a while (a habit, a like, a device, a person, a room); not "
+            "greetings, questions, thanks, jokes or what he wants Alf to do right now. (3) Write each fact as one short plain "
+            "sentence about Michael, for example 'Michael likes the heating at 20 degrees'. (4) Never guess or add anything he "
+            "did not say: keep to his own words (do not turn something into a like unless he says he likes it). (5) If there is nothing, give an empty list. "
+            + lock_line() + "Only use these areas: " + ", ".join(f"{k} ({v})" for k, v in open_areas.items()) + ". "
+            + "(6) A one-off thing that only happened today is not a fact. "
+            + (f"\n\nAlf had just said (only to understand his words, take no facts from it): {before}" if before else "")
+            + f"\n\nMichael's message (take facts only from this): {chat[i]['text']}\n\n"
+            'Answer only with JSON: {"facts":[{"area":"likes","text":"..."}]}')
+        try:
+            answer = ask_alf(prompt, place_now=here)
+        except Exception as e:
+            log("chat_facts_failed", error=str(e)[:200])
+            return            # try again on the next pass (the lines stay not looked at)
+        if here[0] != brain_place()[0]:
+            return            # the laptop went off part-way: answer may have come from the small brain, try again later
+        for f in (answer.get("facts") or [])[:CHAT_FACTS_MAX] if isinstance(answer, dict) else []:
+            area, text = str(f.get("area", "")).strip(), str(f.get("text", "")).strip()
+            if area in open_areas and 8 <= len(text) <= 300:
+                found.append((area, text, chat[i]["t"]))
+    with LOCK:
+        notes = load(NOTES, [])
+        seen = {norm(n["text"]) for n in notes}
+        right = [n["text"] for n in notes if n["status"] == "right"]
+        wrong = [n["text"] for n in notes if n["status"] in ("wrong", "old")]
+    found = [(a, t, w) for a, t, w in found if not too_alike(t, seen)]
+    added, dropped = [], 0
+    if found:
+        vecs = embed(wrong + right + [t for _, t, _ in found])
+        if vecs is None:
+            return            # no memory model: never risk a repeat, try again later
+        wv, rv, fv = vecs[:len(wrong)], vecs[len(wrong):len(wrong) + len(right)], vecs[len(wrong) + len(right):]
+        kept = []
+        for (area, text, when), v in zip(found, fv):
+            if most_like(v, wv) >= SAME_AS_WRONG or most_like(v, rv) >= SAME_NOTE or any(likeness(v, k) >= SAME_NOTE for k in kept):
+                dropped += 1      # he already marked it wrong, Alf already knows it, or the same fact twice
+                continue
+            kept.append(v)
+            note = new_note(area, text, "chat")
+            note["said"] = when
+            added.append(note)
+    with LOCK:
+        notes = load(NOTES, [])
+        notes.extend(added)
+        save(NOTES, notes)
+        fresh = load(CHAT, [])
+        done = {chat[i]["t"] for i in todo}
+        for c in fresh:
+            if c.get("who") == "michael" and c.get("t") in done:
+                c["facts"] = len([n for n in added if n["said"] == c["t"]])
+        save(CHAT, fresh)
+    secs = round(time.time() - started)
+    set_status(last_chat_facts=stamp(), last_chat_facts_result=f"{len(added)} new facts from {len(todo)} messages in {secs} seconds"
+               + (f" ({dropped} left out as already known or marked wrong)" if dropped else ""))
+    log("chat_facts", messages=len(todo), added=len(added), dropped=dropped, seconds=secs)
 
 
 def status_report():
@@ -1110,6 +1211,8 @@ def status_report():
             "notes_to_check": sum(1 for n in notes if n["status"] == "new"),
             "notes_wrong": sum(1 for n in notes if n["status"] == "wrong"),
             "notes_from_apps": sum(1 for n in notes if n["status"] == "right" and n.get("source") == "app"),
+            "notes_from_chat": sum(1 for n in notes if n["status"] == "right" and n.get("source") == "chat"),
+            "chat_facts_to_check": sum(1 for n in notes if n["status"] == "new" and n.get("source") == "chat"),
             "questions_waiting": sum(1 for q in questions if q["status"] == "waiting"),
             "notes_marked_by_claude": sum(1 for n in notes if n.get("by") == "claude" and n["source"] != "told"),
             "questions_answered_by_claude": sum(1 for q in questions if q.get("by") == "claude"),
@@ -1273,6 +1376,7 @@ def scheduler():
             last_step = s.get("last_step")
             if not last_step or now - datetime.fromisoformat(last_step) >= timedelta(minutes=STEP_EVERY_MIN):
                 learning_step()
+            threading.Thread(target=chat_facts, daemon=True).start()   # lines said while the laptop was off are looked at once it is back
         except Exception as e:
             log("scheduler_error", error=str(e)[:200])
         time.sleep(30)
