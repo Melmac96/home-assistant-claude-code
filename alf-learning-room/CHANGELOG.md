@@ -1,4 +1,8 @@
 # Changelog
+## 0.9.1
+
+- Status shows the right version.
+
 ## 0.9.0
 
 - Company chats a few times a week (at most 3, one a day), only while Michael sits in his chair, awake, inside 11:00-14:00 or 19:30-21:30 UK, never while he watches full screen, never a follow-up if he doesn't answer.
