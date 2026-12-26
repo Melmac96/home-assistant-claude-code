@@ -11,6 +11,7 @@ Data lives in /data (the add-on's own folder, inside Home Assistant backups):
   status.json      what Alf is doing now, last hourly look, last night's learning
   engine.jsonl     Alf's engine every 10 minutes (processor, memory, temperature), 7 days
   chat.json        his chat with Alf (last 300 lines)
+  /config/rules.json  extra rules Claude Code gave Alf, each with its reason (private add-on folder)
   memory/          the memory library's store (right notes only, never locked areas)
 
 0.2.0 (25 Dec 2026, Michael's Q2 C): engine numbers, plain counting (code works out the exact times from
@@ -21,6 +22,7 @@ import json
 import os
 import random
 import re
+import socket
 import threading
 import time
 import urllib.parse
@@ -44,7 +46,7 @@ ENGINE = os.path.join(DATA, "engine.jsonl")
 CHAT = os.path.join(DATA, "chat.json")
 MEMORY_DIR = os.path.join(DATA, "memory")
 APPS_DIR = os.path.join(DATA, "apps")   # facts from Michael's own My apps, sent in by Home Assistant every 15 min (his yes 25 Dec 2026)
-VERSION = "0.4.6"
+VERSION = "0.4.7"
 
 AREAS = {
     "day": "You and your day",
@@ -75,6 +77,10 @@ TEACH = os.environ.get("ALF_TEACH", "/config/teach.json")   # his private rules 
 WATCH = os.environ.get("ALF_WATCH", "/config/watch.json")   # his main devices for Alf to look at (his yes 25 Dec 2026), private
 SUMMARY_MAX_CHARS = 6000      # keeps a learning step inside the brain's 8192 reading space now he sees many devices
 ALLOWED_IPS = {"172.30.32.2", "172.30.32.1"}   # only Home Assistant (its ingress, and the My Alf app's my_alf part) may talk to the API
+# Michael 26 Dec 2026 (his Q1 C, Q2 A, Q3 A + 'give Alf new rules ... and explain why'): Claude Code (inside the Alf Ai add-on)
+# may answer Alf's questions and mark his notes, always with the reason, and add rules with a why. Looked up by name each time.
+CLAUDE_HOST = "289857c9-my-claude-code-ui"
+RULES = os.environ.get("ALF_RULES", "/config/rules.json")   # extra rules Claude Code gave Alf, each with its why (private)
 
 LOCK = threading.Lock()
 
@@ -339,6 +345,19 @@ def first_start():
         save(QUESTIONS, [])
 
 
+def from_claude(ip):
+    try:
+        return ip in {a[4][0] for a in socket.getaddrinfo(CLAUDE_HOST, None)}
+    except OSError:
+        return False
+
+
+def extra_rules():
+    """Rules Claude Code added because Alf kept making the same mistake, each with the reason (Michael 26 Dec 2026)."""
+    rules = load(RULES, [])
+    return [r for r in rules if isinstance(r, dict) and str(r.get("rule", "")).strip()][:20]
+
+
 def new_note(area, text, source, status="new"):
     return {"id": uuid.uuid4().hex[:8], "area": area, "text": text, "source": source,
             "status": status, "created": stamp(), "marked": stamp() if status != "new" else None}
@@ -587,8 +606,11 @@ def learn(kind="night", focus=None):
     known = rules + random.sample(pool, min(25, len(pool)))
     unsure = [n["text"] for n in notes if n["status"] == "new"][-20:]
     wrong_all = [n for n in notes if n["status"] == "wrong"]
-    wrong = [n["text"] for n in wrong_all if not (step and focus) or n["area"] == focus][-25:]
-    wrong += [n["text"] for n in wrong_all[-10:] if n["text"] not in wrong]
+    def with_why(n):   # the reason it is wrong, when Michael or Claude gave one, so Alf learns WHY and not only "wrong"
+        return n["text"] + (f" (WHY it is wrong: {n['why']})" if n.get("why") else "")
+    wrong = [with_why(n) for n in wrong_all if not (step and focus) or n["area"] == focus][-25:]
+    wrong += [with_why(n) for n in wrong_all[-10:] if with_why(n) not in wrong]
+    more = extra_rules()
     facts = count_patterns(6 if step else 24, focus if step else None)   # a small step only reads its own area
     summary = [f["text"] for f in facts] or day_summary(focus if step else None)
     if len("\n".join(summary)) > SUMMARY_MAX_CHARS:   # too many to read at once: start somewhere new each time
@@ -633,6 +655,7 @@ def learn(kind="night", focus=None):
         "(his routine, his rooms, Milo, his devices); if it does not fit, do not write it. (5) Use room and device names "
         "exactly as they are in the readings. (6) Only ask questions about the readings or what he told you, never about a "
         "note he has not marked right. "
+        + "".join(f"({7 + i}) {r['rule'].strip()} Why: {str(r.get('why', '')).strip()} " for i, r in enumerate(more)) +
         "Never guess WHY something happens (the heating switches itself on and off by its own schedule): write what the "
         "readings show, or ask Michael why. "
         "Only use these areas: " + ", ".join(f"{k} ({v})" for k, v in open_areas.items()) + ". "
@@ -1026,6 +1049,9 @@ def status_report():
             "notes_wrong": sum(1 for n in notes if n["status"] == "wrong"),
             "notes_from_apps": sum(1 for n in notes if n["status"] == "right" and n.get("source") == "app"),
             "questions_waiting": sum(1 for q in questions if q["status"] == "waiting"),
+            "notes_marked_by_claude": sum(1 for n in notes if n.get("by") == "claude" and n["source"] != "told"),
+            "questions_answered_by_claude": sum(1 for q in questions if q.get("by") == "claude"),
+            "rules_from_claude": len(extra_rules()),
             "things_alf_can_see": len(ladder),
         },
         "read_only": True,
@@ -1049,7 +1075,7 @@ class Api(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def allowed(self):
-        if self.client_address[0] not in ALLOWED_IPS:
+        if self.client_address[0] not in ALLOWED_IPS and not from_claude(self.client_address[0]):
             self.reply(403, {"error": "only through Home Assistant"})
             return False
         return True
@@ -1095,8 +1121,12 @@ class Api(BaseHTTPRequestHandler):
                 for n in notes:
                     if n["id"] == m.group(1):
                         n["status"], n["marked"] = data["mark"], stamp()
+                        n["by"] = "claude" if data.get("by") == "claude" else "michael"
+                        why = str(data.get("why") or "").strip()[:400]
+                        if why or n["by"] == "michael":   # Michael re-marking clears Claude's reason unless he gives one
+                            n["why"] = why or None
                         save(NOTES, notes)
-                        log("note_marked", id=n["id"], mark=data["mark"])
+                        log("note_marked", id=n["id"], mark=data["mark"], by=n["by"])
                         threading.Thread(target=MEMORY.sync, daemon=True).start()
                         return self.reply(200, n)
             return self.reply(404, {"error": "no such note"})
@@ -1112,8 +1142,10 @@ class Api(BaseHTTPRequestHandler):
                     elif str(data.get("answer", "")).strip():
                         q["status"], q["answered"] = "answered", stamp()
                         q["answer"] = str(data["answer"]).strip()[:1000]
+                        q["by"] = "claude" if data.get("by") == "claude" else "michael"
+                        who = "Claude answered from Michael's own notes and records" if q["by"] == "claude" else "Michael said"
                         notes = load(NOTES, [])
-                        notes.append(new_note(q["area"], f"{q['text']} Michael said: {q['answer']}", "told", "right"))
+                        notes.append(dict(new_note(q["area"], f"{q['text']} {who}: {q['answer']}", "told", "right"), by=q["by"]))
                         save(NOTES, notes)
                     else:
                         return self.reply(400, {"error": "answer or skip needed"})

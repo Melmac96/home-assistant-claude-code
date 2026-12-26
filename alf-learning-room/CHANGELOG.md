@@ -1,4 +1,8 @@
 # Changelog
+## 0.4.7
+- Michael 26 Dec 2026 (his Q1 C, Q2 A, Q3 A): Claude Code may answer Alf's questions and mark his notes, only from Michael's own notes and records. Its answers are saved as "Claude answered from Michael's own notes and records"; every mark records who made it ("by"), so Michael can see and change it.
+- A note marked wrong can carry the reason ("why"); Alf now sees WHY each wrong note is wrong, not only that it is wrong.
+- Extra rules from Claude Code (rules.json in the add-on's private folder, each with its reason) are added after Alf's six simple rules, when he keeps making the same mistake.
 ## 0.4.6
 - Michael 26 Dec 2026 (he marked 23 notes wrong in one morning): every learning step now shows Alf the notes Michael marked wrong, with "never say these again", plus six simple rules (one event is not a pattern, an unchanged reading means nothing happened, check the order of times, check against what Michael told you, use the real room names, no questions built on unchecked notes).
 - A new note that means the same as a wrong note is left out; so is a question built on one (meaning measured by the memory model).
