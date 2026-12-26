@@ -107,6 +107,20 @@ ASLEEP = "binary_sensor.sleeping_bedroom_sleep_as_android"   # his sleep rule: a
 MORNING_HOURS = (5, 12)       # first chair sit or TV on between 5am and noon = the morning hello (he is up 9-10am)
 NAP_START_HOURS = (12, 18)    # a sleep that starts 12:00-17:59 is a nap (nights start 18:00-05:00)
 NAP_HELLO_WITHIN = timedelta(hours=4)   # the after-nap hello comes at his first chair sit or TV on within 4 hours of getting up
+# 0.9.0 (Michael 26 Dec 2026, Alf's extras): company chats "whenever he wants but not to close to a normal sleep time ...
+# & if I don't reply then get him to just stop"; nothing while he watches full screen (HA's own check, below)
+WATCHING = "binary_sensor.watching_full_screen_living_room_alf"
+CHAT_WINDOWS = ((11, 0, 14, 0), (19, 30, 21, 30))   # well clear of his nap (3-5pm, up 5-7pm) and night (11pm-9am)
+CHATS_A_WEEK = 3              # his "a few times a week"; never two on one day, never a second message if he didn't answer
+CHAT_CHANCE = 1 / 90          # each 30 s look in a window while he sits in his chair: spreads them out at random
+CHAT_WAIT_AFTER_UP = timedelta(minutes=90)
+REMINDERS_A_DAY = 2           # his "up to 2 a day"
+CHAT_STARTERS = ["Hello, pal! I was just thinking about Melmac. Do you ever wonder what's out there?",
+                 "Michael! Quick question from your friendly alien: what's the best film you've seen this year?",
+                 "Hello! I've been reading about Earth snacks again. Prawn cocktail crisps still number one?",
+                 "Hi pal! If you could watch any old show again for the first time, which would it be?",
+                 "Hello, Michael. Back on Melmac we had a saying: never trust a cat. Got any good sayings?"]
+TOPIC_SKIP = re.compile(r"\b(ipswich|football|match|town|leiston|health|tablet\w*|pain|money|pound\w*|debt|bill\w*|pip|uc|doctor|gp)\b", re.I)
 CHAIR_LOOKS = 2               # the chair zone on for 2 looks in a row (30 s apart) = he sat down, not a flicker
 TALK_BUSY = threading.Lock()
 
@@ -1467,11 +1481,110 @@ def talk_watch():
         threading.Thread(target=_hello_thread, args=(kind, why, dict(st.get("nap") or {})), daemon=True).start()
 
 
+def _in_window(now):
+    m = now.hour * 60 + now.minute
+    return any(a * 60 + b <= m < c * 60 + d for a, b, c, d in CHAT_WINDOWS)
+
+
+def chat_watch():
+    """0.9.0: now and then Alf starts a little company chat. Only while Michael sits in his chair, awake, not watching
+    full screen, inside the chat windows, at most CHATS_A_WEEK a week and one a day. One message only: if he doesn't
+    answer, Alf just stops (no follow-up)."""
+    st = load(TALK, {})
+    now = now_uk()
+    today = now.date().isoformat()
+    week = [d for d in st.get("chat_days", []) if d >= (now.date() - timedelta(days=6)).isoformat()]
+    if st.get("chat_day") == today or len(week) >= CHATS_A_WEEK or not _in_window(now) or st.get("asleep"):
+        return
+    if not st.get("chair_looks"):
+        return
+    nap = st.get("nap") or {}
+    if nap.get("end", "")[:10] == today and now - datetime.fromisoformat(nap["end"]) < CHAT_WAIT_AFTER_UP:
+        return
+    if _on(WATCHING)[0] == "on" or random.random() > CHAT_CHANCE:
+        return
+    st["chat_day"], st["chat_days"] = today, week + [today]
+    save(TALK, st)
+    if TALK_BUSY.acquire(blocking=False):
+        threading.Thread(target=_chat_thread, daemon=True).start()
+
+
+def _chat_thread():
+    try:
+        say_chat()
+    except Exception as e:
+        log("chat_failed", error=str(e)[:160])
+    finally:
+        TALK_BUSY.release()
+
+
+def say_chat():
+    """The laptop brain writes a short chat starter in character about one thing he likes (never Ipswich, health or money);
+    when the laptop is off, or its words are not safe, a ready-made starter is used."""
+    text, how = random.choice(CHAT_STARTERS), "plain"
+    here = brain_place()
+    sheet = character() if here[0] == "laptop" else ""
+    if sheet:
+        likes = [n["text"] for n in load(NOTES, []) if n.get("area") == "likes" and n.get("status") == "right"
+                 and not TOPIC_SKIP.search(n.get("text", ""))]
+        topic = random.choice(likes) if likes and random.random() < 0.7 else "life on Melmac, your home planet"
+        prompt = ("Start a little friendly company chat with Michael, in character, 1 or 2 short sentences ending with one light "
+                  "question. Do NOT mention the home, the TV, Milo, sleep, health, money, Ipswich or anything that happened today, "
+                  "and make up no facts about him. No numbers.\nTopic: " + topic[:300] + f"\nIt is {now_uk():%A}.\nAlf:")
+        try:
+            out = ask_alf(prompt, json_mode=False, system=sheet, place_now=here, temp=0.8).strip().strip('"').splitlines()[0].strip()
+            if 10 <= len(out) <= 220 and not HOUSE_WORDS.search(out) and not TOPIC_SKIP.search(out):
+                text, how = out, "brain"
+            else:
+                log("chat_words_dropped", text=out[:200])
+        except Exception as e:
+            log("chat_brain_failed", error=str(e)[:160])
+    add_own_message("chat", text)
+    log("chat", how=how)
+
+
+def say_items(data):
+    """0.9.0: reminders (up to REMINDERS_A_DAY a day), the Friday round-up of new films and shows, and one-off lists,
+    sent by Claude Code as plain lines. Alf says them exactly as given."""
+    kind = data.get("kind")
+    items = [str(x).strip()[:300] for x in data.get("items", []) if str(x).strip()]
+    if not items:
+        return {"skipped": "nothing to say"}
+    st = load(TALK, {})
+    today = now_uk().date().isoformat()
+    if kind == "remind":
+        done = st.get("reminders", {}).get(today, 0)
+        items = items[:max(0, REMINDERS_A_DAY - done)]
+        if not items:
+            return {"skipped": "2 reminders already today"}
+        text = ("A little reminder, Michael: " if len(items) == 1 else "A couple of little reminders, Michael: ") + " ".join("• " + x for x in items)
+        st["reminders"] = {today: done + len(items)}
+    elif kind == "friday":
+        if st.get("friday_said") == today and not data.get("again"):
+            return {"skipped": "already said today"}
+        text = "It's Friday, so here's my round-up of new films and shows coming out that I think you'd like: " + " ".join("• " + x for x in items[:10])
+        st["friday_said"] = today
+    else:   # lrlist and any other one-off list
+        text = (str(data.get("intro") or "").strip()[:300] + " " + " ".join("• " + x for x in items[:12])).strip()
+    entry = add_own_message(kind, text)
+    if data.get("urgent"):
+        with LOCK:
+            chat = load(CHAT, [])
+            for c in chat:
+                if c.get("id") == entry["id"]:
+                    c["urgent"] = entry["urgent"] = True
+            save(CHAT, chat)
+    save(TALK, st)
+    log("said_items", what=kind, n=len(items))
+    return {"ok": True, "said": entry}
+
+
 def talk_loop():
     """Its own thread, so a long learning step never delays a hello."""
     while True:
         try:
             talk_watch()
+            chat_watch()
         except Exception as e:
             log("talk_error", error=str(e)[:200])
         time.sleep(30)
@@ -1683,9 +1796,9 @@ class Api(BaseHTTPRequestHandler):
         except ValueError:
             return self.reply(400, {"error": "bad request"})
         if path == "/api/say":   # 0.8.0: the 10pm round-up, only from Claude Code
-            if not from_claude(self.client_address[0]) or data.get("kind") != "evening":
-                return self.reply(403, {"error": "only Claude Code can send the round-up"})
-            return self.reply(200, evening_note(data))
+            if not from_claude(self.client_address[0]) or data.get("kind") not in ("evening", "remind", "friday", "lrlist"):
+                return self.reply(403, {"error": "only Claude Code can send these"})
+            return self.reply(200, evening_note(data) if data["kind"] == "evening" else say_items(data))
         m = re.fullmatch(r"/api/unusual/([0-9a-f]{8})", path)
         if m:   # 0.7.0: Claude says what an unusual reading was (fine, or a problem to fix), with the reason
             if not from_claude(self.client_address[0]) or data.get("verdict") not in ("fine", "problem"):

@@ -1,4 +1,9 @@
 # Changelog
+## 0.9.0
+
+- Company chats a few times a week (at most 3, one a day), only while Michael sits in his chair, awake, inside 11:00-14:00 or 19:30-21:30 UK, never while he watches full screen, never a follow-up if he doesn't answer.
+- /api/say also takes reminders (up to 2 a day), the Friday round-up of new films and shows, and one-off lists, from Claude Code only; an urgent flag lets Home Assistant send it even while he watches.
+
 ## 0.8.0
 - Alf talks by himself (step 3, his Q2 A): a morning hello at his first chair sit (My Chair zone on for 2 looks) or TV on between 5am and noon, and a hello after his afternoon nap (a Sleep as Android sleep that started 12:00-17:59) at his first chair sit or TV on within 4 hours. The facts (anything unusual overnight or while he slept, My Calendar today, three temperatures) are always said plainly; the laptop brain only adds a short opener with no house details. Never while he is asleep, once each a day. The 10pm round-up comes from Claude Code (POST /api/say, Claude only): sorted today, always "not confirmed yet", and anything that could not be sorted. All go in the My Alf chat; GET /api/said lets Home Assistant send one quiet message. Still look only.
 ## 0.7.0
