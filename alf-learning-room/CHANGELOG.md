@@ -1,4 +1,7 @@
 # Changelog
+## 0.11.2
+- The status page now shows the right version number.
+
 ## 0.11.1
 - The 4B Home Assistant brain on the laptop only picks which switch Michael meant (faster). Alf's own brain does all the talking; the never list still checks every pick. Laptop off = his usual brain.
 
