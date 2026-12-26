@@ -48,7 +48,7 @@ MEMORY_DIR = os.path.join(DATA, "memory")
 NORMALS = os.path.join(DATA, "normals.json")   # 0.7.0: each reading's normal range for each hour of the day
 UNUSUAL = os.path.join(DATA, "unusual.json")   # 0.7.0: readings outside their normal range, and what Claude said about each
 APPS_DIR = os.path.join(DATA, "apps")   # facts from Michael's own My apps, sent in by Home Assistant every 15 min (his yes 25 Dec 2026)
-VERSION = "0.9.1"
+VERSION = "0.9.2"
 
 AREAS = {
     "day": "You and your day",
@@ -1341,7 +1341,7 @@ def in_his_words(fact, said):
 
 def _chat_facts():
     chat = load(CHAT, [])
-    todo = [i for i, c in enumerate(chat) if c.get("who") == "michael" and not c.get("facts")]
+    todo = [i for i, c in enumerate(chat) if c.get("who") == "michael" and "facts" not in c]   # 0.9.2: facts 0 = looked at, nothing found (0.9.1 asked the laptop about the same lines every 30 s)
     if not todo:
         return
     here = brain_place()

@@ -1,4 +1,8 @@
 # Changelog
+## 0.9.2
+
+- A chat line with no new facts is marked as looked at, so it is not asked about again every 30 seconds.
+
 ## 0.9.1
 
 - Status shows the right version.
