@@ -1,4 +1,12 @@
 # Changelog
+## 0.11.0
+
+- Library shelves Claude builds from public downloads: Home Assistant's own help pages, examples from blueprints and other people's setups, and examples of what people say and the Home Assistant action it means. Looked up in chats (general, never about his house); re-read when rebuilt, no restart.
+- Any reading in the house: the chat looks up the readings whose names match his words (read only).
+- Switching after his yes: when he asks, Alf offers ("Shall I turn the ... on?") and does it only after "yes", within 5 minutes. The program checks the device is the one he named, refuses the never list and does nothing while he is asleep. Every switch is logged; My Alf can show the last ones and change his own never list.
+- A new question that means the same as one already asked (in other words) is not asked again.
+- House history search floor 0.60 -> 0.63 (unrelated questions were pulling entries in).
+- Fixes from the spare-copy tests (26 Dec 2026): his own words decide on or off (asked "on", the brain offered "off"); any lock request gets a fixed "not allowed" answer and there is no lock reading, so Alf never says locked or unlocked; on/off readings come with what they mean (door "off = shut"); "shut", "warm" and similar words find the right reading; the A./B./C. choice list the brain tacks on is cut.
 ## 0.10.1
 
 - One catchphrase at most in a reply, never the same as last time, and "Ha! I kill me!" never as the opening.

@@ -1,7 +1,7 @@
 name: "Alf Learning Room"
-version: "0.10.1"
+version: "0.11.0"
 slug: "alf-learning-room"
-description: "Alf's private Learning Room: a read-only look at the home, his notes and his questions for Michael."
+description: "Alf's private Learning Room: he looks at the home, keeps his notes and questions, and switches things only after Michael says yes."
 url: "https://github.com/Melmac96/home-assistant-claude-code"
 arch:
   - aarch64
@@ -13,7 +13,8 @@ ingress: true
 ingress_port: 8099
 panel_icon: mdi:school
 panel_title: "Alf Learning Room"
-# READ-ONLY: Home Assistant access is used for GET /api/states only. There is no code that switches or changes anything.
+# 0.11.0 (Michael 26 Dec 2026, Q1 A + Q2 A): reads states and history; the ONLY write is act(): one turn_on/turn_off (or open/close)
+# for one light, switch, fan, media player, input boolean or cover, after Michael says yes in the chat, past a never list in code.
 homeassistant_api: true
 # Its own private folder (read only): Michael's rules in teach.json, written there from his Home Assistant, never in git.
 map:

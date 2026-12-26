@@ -1,7 +1,9 @@
 """Alf's Learning Room (Michael's home).
 
-READ-ONLY by design: the only Home Assistant call in this file is a GET of one
-entity's state (ReadOnlyHA.get_state). Nothing here can switch or change the house.
+Reads Home Assistant (states, history, statistics). Since 0.11.0 (Michael 26 Dec 2026, Q1 A + Q2 A) the ONE write is
+act(): a single turn on/off (or open/close) of one light, switch, fan, media player, input boolean or cover, only after
+Michael says yes to Alf's offer in the chat, and only past gate() (fixed never list in code + his own list, never while
+he is asleep). The brain never calls it.
 
 Data lives in /data (the add-on's own folder, inside Home Assistant backups):
   ladder.json      what Alf may look at, with last checked
@@ -49,7 +51,7 @@ MEMORY_DIR = os.path.join(DATA, "memory")
 NORMALS = os.path.join(DATA, "normals.json")   # 0.7.0: each reading's normal range for each hour of the day
 UNUSUAL = os.path.join(DATA, "unusual.json")   # 0.7.0: readings outside their normal range, and what Claude said about each
 APPS_DIR = os.path.join(DATA, "apps")   # facts from Michael's own My apps, sent in by Home Assistant every 15 min (his yes 25 Dec 2026)
-VERSION = "0.10.1"
+VERSION = "0.11.0"
 
 AREAS = {
     "day": "You and your day",
@@ -62,6 +64,7 @@ AREAS = {
     "people": "People",
 }
 MAX_WAITING_QUESTIONS = 100
+QUESTION_SAME = 0.92           # 0.11.0: a new question this alike to an asked one is the same question (repeats measured 0.95-1.00)
 NOTES_FOR_FULL_METER = 25      # right notes in an area that fill its "Knows you" bar
 READINGS_KEEP_DAYS = 60
 # Slow, all-day learning (Michael 25 Dec 2026: "let it run constantly but at a slower speed so it's just constantly learning")
@@ -82,7 +85,7 @@ HISTORY = os.environ.get("ALF_HISTORY", "/config/history.json")   # 0.10.0: the 
 HISTORY_VECS = os.path.join(DATA, "history_vecs.json")   # meaning of each history entry, worked out once
 HISTORY_HINTS = os.path.join(DATA, "history_hints.json")   # 0.10.1: for each past fault, the reading that would show it back
 HINTS_AT = "03:15"             # 0.10.1 (his Q2 A): each night on the laptop, after the 02:30 review
-HISTORY_FLOOR = 0.60           # an entry is only used when it is this close in meaning to what he asked
+HISTORY_FLOOR = 0.63           # an entry is only used when it is this close in meaning to what he asked
 WATCH = os.environ.get("ALF_WATCH", "/config/watch.json")   # his main devices for Alf to look at (his yes 25 Dec 2026), private
 SUMMARY_MAX_CHARS = 6000      # keeps a learning step inside the brain's 8192 reading space now he sees many devices
 ALLOWED_IPS = {"172.30.32.2", "172.30.32.1"}   # only Home Assistant (its ingress, and the My Alf app's my_alf part) may talk to the API
@@ -546,6 +549,7 @@ def hourly_look():
                learning_now="Resting until the next look")
     log("hourly_look", kept=len(rows))
     threading.Thread(target=HOUSE.refresh, daemon=True).start()   # 0.10.0: picks up Claude's new history entries
+    threading.Thread(target=LIBRARY.refresh, daemon=True).start()   # 0.11.0: and Claude's rebuilt library shelves
     try:
         check_unusual(rows)
     except Exception as e:
@@ -815,8 +819,341 @@ class HouseHistory:
 HOUSE = HouseHistory()
 
 
+# ---------- 0.11.0 (Michael 26 Dec 2026): library shelves, any reading, switching only after his yes ----------
+LIBRARY_DIR = os.environ.get("ALF_LIBRARY", "/config/library")   # built by Claude from public downloads (his Q1 B, Q3 B, Q3 C)
+LIBRARY_FLOOR = {"ha-docs": 0.76, "examples": 0.78, "requests": 0.70}   # spare-copy tests 26 Dec 2026: house questions scored up to 0.72, HA questions 0.79-0.87
+CHAT_SHELVES = ("ha-docs", "examples")   # the request examples only help the switch check, never the chat
+LIBRARY_NAMES = {"ha-docs": "Home Assistant's own help pages (general, not his house)",
+                 "examples": "Home Assistant examples from other people's setups (general, not his house)",
+                 "requests": "Examples of what people say and the Home Assistant action it means (general)"}
+
+
+class Library:
+    """Read-only shelves of pieces + their meanings (float16 rows). Re-read when Claude rebuilds a shelf, no restart."""
+
+    def __init__(self):
+        self.shelves, self._lock = {}, threading.Lock()
+
+    def refresh(self):
+        if not self._lock.acquire(blocking=False):
+            return
+        try:
+            for name in LIBRARY_NAMES:
+                js, vec = os.path.join(LIBRARY_DIR, name + ".json"), os.path.join(LIBRARY_DIR, name + ".f16")
+                try:
+                    mt = (os.path.getmtime(js), os.path.getmtime(vec))
+                except OSError:
+                    self.shelves.pop(name, None)
+                    continue
+                if self.shelves.get(name, {}).get("mt") == mt:
+                    continue
+                with open(js, encoding="utf-8") as f:
+                    pieces = json.load(f)["pieces"]
+                with open(vec, "rb") as f:
+                    raw = f.read()
+                try:
+                    import numpy
+                    rows = numpy.frombuffer(raw, dtype="<f2").reshape(len(pieces), -1).astype("float32")
+                except ImportError:
+                    import struct
+                    if len(pieces) > 4000:   # too big to hold without numpy on the mini PC: leave this shelf out
+                        log("library_skipped", shelf=name, why="numpy missing")
+                        continue
+                    n = len(raw) // 2
+                    flat = struct.unpack(f"<{n}e", raw)
+                    d = n // max(1, len(pieces))
+                    rows = [flat[i * d:(i + 1) * d] for i in range(len(pieces))]
+                self.shelves[name] = {"mt": mt, "pieces": pieces, "rows": rows}
+            set_status(library={k: len(v["pieces"]) for k, v in self.shelves.items()}, library_checked=stamp())
+        except Exception as e:
+            log("library_failed", error=str(e)[:200])
+        finally:
+            self._lock.release()
+
+    def search(self, qvec, limit=2, shelves=CHAT_SHELVES):
+        if not qvec or not self.shelves:
+            return []
+        size = sum(x * x for x in qvec) ** 0.5 or 1.0
+        q = [x / size for x in qvec]
+        found = []
+        for name, s in self.shelves.items():
+            if name not in shelves:
+                continue
+            rows = s["rows"]
+            if hasattr(rows, "dot"):
+                import numpy
+                scores = rows.dot(numpy.array(q, dtype="float32"))
+                best = numpy.argsort(-scores)[:limit]
+                found += [(float(scores[i]), name, s["pieces"][int(i)]) for i in best]
+            else:
+                scored = sorted(((sum(a * b for a, b in zip(r, q)), i) for i, r in enumerate(rows)), reverse=True)[:limit]
+                found += [(sc, name, s["pieces"][i]) for sc, i in scored]
+        found.sort(key=lambda x: -x[0])
+        return [(name, p) for sc, name, p in found if sc >= LIBRARY_FLOOR.get(name, 0.75)][:limit]
+
+
+LIBRARY = Library()
+
+
+def library_lines(found):
+    out = []
+    for name, p in found:
+        out.append(f"- [{LIBRARY_NAMES[name]}] {p.get('label', '')}: {p['text'][:900]}")
+    return "\n".join(out)
+
+
+# Any reading in the house (his Q4 C): read-only GET of all states, at most once a minute, matched to his words.
+STATES_CACHE = {"t": 0.0, "states": []}
+LOOKUP_SKIP = re.compile(r"password|passcode|token|secret|api_?key|access_?code|\bpin\b", re.I)
+LOOKUP_STOP = {"the", "and", "what", "whats", "is", "are", "was", "how", "my", "me", "you", "your", "it", "its", "on", "off",
+               "in", "of", "to", "a", "an", "can", "could", "please", "now", "turn", "switch", "tell", "about", "with", "for",
+               "do", "does", "did", "there", "this", "that", "be", "at", "alf", "any", "all", "has", "have", "hi", "hello"}
+
+
+LOOKUP_ALIASES = {"shut": {"contact"}, "closed": {"contact"}, "open": {"contact"}, "warm": {"temperature"},
+                  "cold": {"temperature"}, "hot": {"temperature"}, "temp": {"temperature"}, "damp": {"humidity"},
+                  "humid": {"humidity"}}
+
+
+def all_states():
+    if time.time() - STATES_CACHE["t"] > 60:
+        req = urllib.request.Request("http://supervisor/core/api/states", method="GET",
+                                     headers={"Authorization": "Bearer " + env("SUPERVISOR_TOKEN")})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            STATES_CACHE.update(t=time.time(), states=json.load(r) or [])
+    return STATES_CACHE["states"]
+
+
+def words_of(text):
+    return {w for w in re.findall(r"[a-z0-9]+", str(text).lower()) if len(w) > 1 and w not in LOOKUP_STOP}
+
+
+def lookup_readings(text, limit=12):
+    """The readings whose names best match his words (any device in the house, look only)."""
+    want = words_of(text)
+    for w, extra in LOOKUP_ALIASES.items():   # 0.11.0 fix: 'is the door shut' must find the door contact, not the doorbell
+        if w in want:
+            want |= extra
+    if not want:
+        return []
+    try:
+        states = all_states()
+    except Exception as e:
+        log("lookup_failed", error=str(e)[:160])
+        return []
+    scored = []
+    for s in states:
+        eid = s.get("entity_id", "")
+        name = (s.get("attributes") or {}).get("friendly_name") or eid
+        if LOOKUP_SKIP.search(eid + " " + name) or eid.split(".")[0] in ("input_text", "update", "event", "tts", "stt", "conversation"):
+            continue
+        have = words_of(name) | words_of(eid.split(".", 1)[-1].replace("_", " "))
+        hit = len(want & have)
+        if hit:
+            scored.append((hit / (len(have) ** 0.5), hit, s))
+    scored.sort(key=lambda x: (-x[1], -x[0]))
+    return [s for _, _, s in scored[:limit]]
+
+
+def reading_line(s):
+    a = s.get("attributes") or {}
+    unit = a.get("unit_of_measurement") or ""
+    when = str(s.get("last_changed") or "")
+    try:
+        when = datetime.fromisoformat(when).astimezone(UK).strftime("%d %b %H:%M")
+    except ValueError:
+        when = ""
+    if s.get("state") in ("unavailable", "unknown"):
+        unit = ""
+    state = s.get("state")
+    if s.get("entity_id", "").startswith("binary_sensor.") and state in ("on", "off"):
+        # 0.11.0 fix (test 26 Dec 2026: door contact 'off' was read as open): say what on/off MEANS for this kind
+        words = BINARY_WORDS.get(a.get("device_class") or "", ("on", "off"))
+        state = f"{state} = {words[0] if state == 'on' else words[1]}"
+    return f"- {a.get('friendly_name') or s['entity_id']} ({s['entity_id']}): {state}{unit} (changed {when} UK)"
+
+
+BINARY_WORDS = {"door": ("open", "shut"), "window": ("open", "shut"), "opening": ("open", "shut"), "garage_door": ("open", "shut"),
+                "motion": ("movement seen", "no movement"), "occupancy": ("someone there", "nobody there"),
+                "presence": ("someone there", "nobody there"), "moisture": ("wet", "dry"), "battery": ("battery low", "battery fine"),
+                "battery_charging": ("charging", "not charging"), "connectivity": ("connected", "not connected"),
+                "problem": ("problem", "no problem"), "plug": ("plugged in", "unplugged"), "power": ("power on", "no power"),
+                "running": ("running", "not running"), "smoke": ("smoke seen", "no smoke"), "sound": ("sound heard", "quiet"),
+                "vibration": ("shaking", "still"), "lock": ("UNLOCKED", "locked"), "light": ("light seen", "dark"),
+                "heat": ("hot", "normal"), "cold": ("cold", "normal"), "update": ("update waiting", "up to date")}
+
+
+# Switching (his Q1 A + Q2 A 26 Dec 2026): Alf may switch things, but ONLY after Michael says yes to the exact offer,
+# and NEVER anything on the never list, whatever anyone says in the chat (his msg 6: 'more than a rule, put it into his
+# brain'). The never list is checked HERE in the program, not by the brain. Only Michael's My Alf app (through Home
+# Assistant) or Claude Code can change it; nothing Alf says or writes can.
+PERMISSIONS = os.path.join(DATA, "permissions.json")
+ACTIONS = os.path.join(DATA, "actions.jsonl")
+OFFER_MINUTES = 5
+SWITCH_DOMAINS = {"light": ("turn_on", "turn_off"), "switch": ("turn_on", "turn_off"), "fan": ("turn_on", "turn_off"),
+                  "media_player": ("turn_on", "turn_off"), "input_boolean": ("turn_on", "turn_off"),
+                  "cover": ("open_cover", "close_cover")}
+NEVER_DOMAINS = {"lock", "alarm_control_panel", "climate", "water_heater", "camera", "siren", "valve", "vacuum",
+                 "update", "button", "script", "automation", "scene", "input_text", "input_number", "input_select",
+                 "humidifier", "number", "select", "remote", "notify"}
+NEVER_WORDS = ["lock", "takeaway", "blocker", "money", "heat", "heating", "heater", "radiator", "boiler", "tado",
+               "thermostat", "towel rail", "fridge", "freezer", "router", "unifi", "mini pc", "server", "laptop", "ollama",
+               "power station", "anker", "main wall", "media players", "tado hub", "door", "camera", "eufy", "doorbell",
+               "alarm", "sleep as android", "dehumidifier", "washing", "tumble", "dryer", "fryer", "microwave", "toaster",
+               "oven", "hob", "kettle", "shield", "rs90", "remote", "watch", "pixel"]
+YES = re.compile(r"^\s*(yes|yeah|yep|yup|ok|okay|go on|go ahead|do it|please do|sure|aye)\b", re.I)
+NO = re.compile(r"^\s*(no|nope|don'?t|do not|leave it|not now|stop|cancel)\b", re.I)
+
+
+def permissions():
+    p = load(PERMISSIONS, {})
+    return {"may_switch": p.get("may_switch", True), "never": list(p.get("never", [])),
+            "allowed_alone": list(p.get("allowed_alone", [])), "changed": p.get("changed"), "by": p.get("by")}
+
+
+def gate(entity_id, name):
+    """'never', 'ask' or 'alone'. The fixed never list can not be undone from the chat; Michael's own never list
+    is added to it. 'alone' only for things Michael put on his allowed list (empty at the start: his Q2 A)."""
+    p = permissions()
+    if not p["may_switch"]:
+        return "never"
+    domain = entity_id.split(".")[0]
+    hay = (entity_id.replace("_", " ") + " " + str(name)).lower()
+    if domain in NEVER_DOMAINS or domain not in SWITCH_DOMAINS:
+        return "never"
+    if any(w in hay for w in NEVER_WORDS) or any(str(w).lower() in hay for w in p["never"] if str(w).strip()):
+        return "never"
+    try:
+        if HA.get_state(ASLEEP).get("state") == "on":
+            return "never"   # never switch anything while he is asleep (never wake him)
+    except Exception:
+        pass
+    if entity_id in p["allowed_alone"]:
+        return "alone"
+    return "ask"
+
+
+def act(entity_id, service):
+    """The ONLY write in this program: one switch service for one entity, after the gate and his yes."""
+    domain = entity_id.split(".")[0]
+    if service not in SWITCH_DOMAINS.get(domain, ()):
+        raise ValueError("not a switch action")
+    body = json.dumps({"entity_id": entity_id}).encode()
+    req = urllib.request.Request(f"http://supervisor/core/api/services/{domain}/{service}", data=body, method="POST",
+                                 headers={"Authorization": "Bearer " + env("SUPERVISOR_TOKEN"), "Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=20) as r:
+        r.read()
+    with open(ACTIONS, "a") as f:
+        f.write(json.dumps({"t": stamp(), "entity_id": entity_id, "service": service}) + "\n")
+
+
+ACCESSORY = re.compile(r"\b(led light|ambient light|indicator|display|child lock|night light|status light)\b", re.I)   # a device's own little light, not a room light
+NAME_PLAIN = {"plug", "light", "lights", "lamp", "switch", "room", "living", "lr", "shelly", "govee", "dreo", "aqara", "tado",
+              "sonoff", "lg", "nvidia", "bose", "haptique", "hoover", "blueair", "electriq", "probreeze", "petkit", "the"}
+ROOM_WORDS = {"living", "kitchen", "bedroom", "hall", "toilet", "utility", "outside"}
+
+
+def names_his_thing(text, name):
+    """The program's own check that the device the brain picked is the one he named: one of its own words must be in
+    his message, and if both name a room, the rooms must agree."""
+    said, have = words_of(text), words_of(name)
+    if not (have - NAME_PLAIN - ROOM_WORDS) & said and not (have & said & ROOM_WORDS and len(have & said) >= 2):
+        return False
+    rooms_said, rooms_have = said & ROOM_WORDS, have & ROOM_WORDS
+    return not (rooms_said and rooms_have and not rooms_said & rooms_have)
+
+
+def never_words_in(text):
+    low = " " + re.sub(r"[^a-z0-9 ]", " ", text.lower()) + " "
+    fixed = [w for w in NEVER_WORDS if f" {w} " in low or f" {w}s " in low]
+    own = [w for w in permissions()["never"] if str(w).strip() and f" {str(w).lower().strip()} " in low]
+    return fixed + own
+
+
+def find_switch(text, candidates):
+    """Ask the brain (JSON, cold) whether he asked to switch one of the candidate things. The program checks the
+    answer: the entity must be one of the candidates and the action one of its own two."""
+    pick = [s for s in candidates if s["entity_id"].split(".")[0] in SWITCH_DOMAINS
+            and not ACCESSORY.search((s.get("attributes") or {}).get("friendly_name") or "")
+            and not any(w in (s["entity_id"].replace("_", " ") + " " + str((s.get("attributes") or {}).get("friendly_name", ""))).lower()
+                        for w in NEVER_WORDS)][:10]
+    if not pick or not re.search(r"\b(turn|switch|put|open|close|start|stop)\b", text, re.I) or text.rstrip().endswith("?") \
+            and not re.match(r"\s*(can|could|would|will) you\b", text, re.I):
+        return None
+    lines = "\n".join(f"{s['entity_id']} '{(s.get('attributes') or {}).get('friendly_name', '')}' = {s.get('state')}" for s in pick)
+    qv = embed([text[:300]], "search_query: ")   # 0.11.0 (his Q3 C): the HA-trained brains' examples, as a guide
+    shown = LIBRARY.search(qv[0] if qv else None, limit=3, shelves=("requests",))
+    guide = ("Examples from other homes (other devices, only to show the idea):\n" + "\n".join(p["text"] for _, p in shown) + "\n\n") if shown else ""
+    try:
+        got = ask_alf(guide + "Michael said: " + json.dumps(text) + "\nDevices:\n" + lines +
+                      '\nDoes he ask to switch exactly one of these devices on or off (or open/close)? Answer JSON only: '
+                      '{"entity_id": "<one id from the list or none>", "action": "on|off|none"}', json_mode=True, temp=0.0)
+    except Exception as e:
+        log("switch_parse_failed", error=str(e)[:160])
+        return None
+    eid, action = str(got.get("entity_id") or ""), str(got.get("action") or "none")
+    said_on = bool(re.search(r"\b(on|open|start)\b", text, re.I))   # 0.11.0 fix: his own words decide on or off, never the
+    said_off = bool(re.search(r"\b(off|close|stop)\b", text, re.I))  # brain (test 26 Dec: 'turn on the hall fan' -> offered off)
+    if said_on != said_off:
+        action = "on" if said_on else "off"
+    elif action in ("on", "off"):
+        return None   # both or neither said: unclear, so no offer
+    match = next((s for s in pick if s["entity_id"] == eid), None)
+    if not match or action not in ("on", "off"):
+        return None
+    if not names_his_thing(text, (match.get("attributes") or {}).get("friendly_name") or eid):
+        log("switch_pick_refused", entity_id=eid, why="not the thing he named")
+        return None
+    on, off = SWITCH_DOMAINS[eid.split(".")[0]]
+    return {"entity_id": eid, "name": (match.get("attributes") or {}).get("friendly_name") or eid,
+            "service": on if action == "on" else off, "words": "on" if action == "on" else "off", "state": match.get("state")}
+
+
+def answer_offer(text, chat):
+    """His yes or no to Alf's last offer (within 5 minutes). Returns Alf's reply, or None when it is not an answer."""
+    offer = next((c.get("offer") for c in reversed(chat[:-1]) if c["who"] == "alf"), None)
+    if not offer or offer.get("done"):
+        return None
+    try:
+        fresh = now_uk() - datetime.fromisoformat(offer["t"]) <= timedelta(minutes=OFFER_MINUTES)
+    except (KeyError, ValueError):
+        fresh = False
+    if not fresh:
+        return None
+    if NO.match(text):
+        offer["done"] = "no"
+        log("switch_declined", entity_id=offer["entity_id"])
+        return "Righto, I'll leave it as it is."
+    if not YES.match(text):
+        return None
+    offer["done"] = "yes"
+    if gate(offer["entity_id"], offer["name"]) == "never":   # checked again at the moment of doing it
+        log("switch_refused", entity_id=offer["entity_id"])
+        return f"Sorry, pal, the {offer['name']} is on my never list now, so I can't touch it."
+    try:
+        act(offer["entity_id"], offer["service"])
+        time.sleep(3)
+        state = HA.get_state(offer["entity_id"]).get("state")
+    except Exception as e:
+        log("switch_failed", entity_id=offer["entity_id"], error=str(e)[:160])
+        return f"I tried, but Home Assistant didn't take it. The {offer['name']} hasn't changed. I've noted it for Claude."
+    log("switch_done", entity_id=offer["entity_id"], service=offer["service"], state=state)
+    return f"I asked Home Assistant to turn the {offer['name']} {offer['words']}. It now shows: {state}."
+
+
 CATCHPHRASES = ["Ha! I kill me!", "No problem!", "Hey, I'm an alien, not a miracle worker.", "Only kidding... or am I?",
                 "I want it noted I was forced."]   # from his character sheet
+
+
+def drop_choice_list(answer):
+    """0.11.0 (his sheet: never turn an answer into a list of choices): the program cuts an A./B./C. list the brain
+    tacks on, and stray star runs. Seen in every spare-copy test on 26 Dec 2026."""
+    m = re.search(r"\s*(\*\*)?A[.)](\*\*)?\s+.+?(\*\*)?B[.)](\*\*)?\s+", answer, re.S)
+    if m and m.start() > 20:
+        answer = answer[:m.start()].rstrip()
+        answer = re.sub(r"\s*(Want|Do you want|You want|Shall I|Would you like)[^.!?]*\?\s*$", "", answer).rstrip() or answer
+    answer = re.sub(r"^\s*\*{3,}\s*", "", answer)
+    return answer.strip()
 
 
 def last_alf_text():
@@ -866,6 +1203,7 @@ def make_hints():
     picks which of the readings Alf watches would show it coming back (or none). Only new or changed entries are read again.
     Every pick is checked in code: the reading must be one of his, the sign must fit it. Laptop only."""
     HOUSE.refresh()
+    LIBRARY.refresh()
     here = brain_place()
     if here[0] != "laptop":
         return log("hints_waiting", why="laptop off")
@@ -1189,12 +1527,18 @@ def learn(kind="night", focus=None):
                 hv.append(v)
             seen.add(norm(text))
             kept_back += 1
+    asked = [q["text"] for q in questions[-150:]] if qcands else []
+    av = (embed(asked) or []) if asked else []   # 0.11.0: the same question in new words is not asked again (26 Dec 2026)
     for (area, text), v in zip(qcands, qv):
         if room <= 0:
             break
         if most_like(v, wv) >= QUESTION_ON_WRONG:
             dropped += 1           # built on a note he marked wrong
             continue
+        if most_like(v, av) >= QUESTION_SAME:
+            dropped += 1           # already asked (waiting, answered or skipped), only worded differently
+            continue
+        av.append(v)
         questions.append({"id": uuid.uuid4().hex[:8], "area": area, "text": text, "created": stamp(),
                           "status": "waiting", "answer": None, "answered": None})
         seen.add(norm(text))
@@ -1482,11 +1826,30 @@ def chat_with_alf(text):
         return {"error": "nothing to say"}
     chat = load(CHAT, [])
     chat.append({"who": "michael", "text": text, "t": stamp()})
+    said = answer_offer(text, chat)   # 0.11.0: his yes or no to Alf's last offer to switch something
+    if said is not None:
+        chat.append({"who": "alf", "text": said, "t": stamp()})
+        with LOCK:
+            save(CHAT, chat[-300:])
+        log("chat", chars=len(text), offer_answer=True)
+        return {"chat": chat[-60:]}
     remembered = MEMORY.recall(text) or [n["text"] for n in load(NOTES, []) if n["status"] == "right"][-20:]
     latest = [f"- {i['name']}: {i.get('last_value')}{i.get('unit', '')} (at {str(i.get('last_checked') or '')[11:16]})"
               for i in load(LADDER, []) if i["area"] not in locked_areas() and i.get("last_value") is not None]
     recent = "\n".join(f"{c['who'].title()}: {c['text']}" for c in chat[-9:-1])
     past = HOUSE.search(text)   # 0.10.0: the house history, only entries close to what he asked
+    qv = embed([text[:600]], "search_query: ") if LIBRARY.shelves else None
+    books = LIBRARY.search(qv[0] if qv else None)   # 0.11.0: the library shelves
+    looked = lookup_readings(text)   # 0.11.0 (his Q4 C): any reading in the house that matches his words
+    if re.search(r"\b(un)?lock(ed|s)?\b", text, re.I) and not any(x["entity_id"].startswith("lock.") for x in looked):
+        # 0.11.0 fix (test 26 Dec 2026: he asked about the front door lock and the brain said 'unlocked', a reading that
+        # does not exist in this house)
+        looked = looked + [{"entity_id": "note.no_lock", "state": "no lock reading exists in this house",
+                            "attributes": {"friendly_name": "LOCKS: there is NO lock reading, so never say locked or unlocked"}}]
+    found_part = ("\n\nReadings that match his words, read from Home Assistant just now (true; use only these, the name "
+                  "must match what he asked about):\n" + "\n".join(reading_line(x) for x in looked)) if looked else ""
+    book_part = ("\n\nFrom your library (true but general, about Home Assistant in general, NOT about his house; use only if it "
+                 "answers his question, and say it is general):\n" + library_lines(books)) if books else ""
     past_part = ("\n\nClaude's house records that match his question (true; answer from them in plain words, keep their dates "
                  "exactly, add nothing; they tell what happened then, not how things are now; they say 'Michael', you say 'you'; "
                  "if they do not answer his question, say you don't know):\n" + history_lines(past)) if past else ""
@@ -1495,36 +1858,55 @@ def chat_with_alf(text):
     if sheet:
         # the character sheet goes first and never changes, so the brain can keep it ready between chats; the clock goes last
         system = sheet + (
-            "\n\nRULES FOR THIS CHAT: You can only LOOK at the home, never switch or change anything. "
+            "\n\nRULES FOR THIS CHAT: You never switch or change anything yourself and never say you did: when he asks you to switch something, the program offers it to him and does it only after his yes, and some things are never allowed. "
             "Never guess: if you do not know, say so and ask him. Only say what is written in the message: never make up details "
             "(for example about Milo or where anyone is). The readings are measurements, not settings. If something is not in the "
             "Latest readings, say you cannot see it yet, never that it is on or off. The date and time you are given are right. "
             "Say 'Ha! I kill me!' only straight after a joke of your own. Give A/B/C choices only when you ask him a question. "
             "Don't keep saying you can only look unless he asks you to change something. Stay in character.")
         prompt = (lock_line() + "What you remember about him:\n" + "\n".join("- " + m for m in remembered)
-                  + "\n\nLatest readings:\n" + ("\n".join(latest) or "- none yet") + past_part
+                  + "\n\nLatest readings:\n" + ("\n".join(latest) or "- none yet") + found_part + past_part + book_part
                   + "\n\nThe chat so far:\n" + (recent or "(new chat)")
                   + f"\n\nIt is now {now_uk():%A %d %B, %H:%M} UK time.\n\nMichael: {text}\nAlf:")
     else:
         system = ""
         prompt = ("You are Alf, a friendly helper who is learning about Michael and his flat in the UK. You can only LOOK at the "
-                  "home, never switch or change anything; if he asks you to change something, say kindly that you can only look. "
+                  "home through readings. You never switch anything yourself and never say you did: the program offers it to him and does it only after his yes. "
                   "Answer in plain, short UK English (at most 4 sentences). Never guess: if you do not know, say so and ask him. "
                   + lock_line() + "Only say what is written below: never make up details "
                   "(for example about Milo or where anyone is). The readings are measurements, not settings. "
                   f"It is now {now_uk():%A %d %B, %H:%M} UK time.\n\nWhat you remember about him:\n" + "\n".join("- " + m for m in remembered)
-                  + "\n\nLatest readings:\n" + ("\n".join(latest) or "- none yet") + past_part
+                  + "\n\nLatest readings:\n" + ("\n".join(latest) or "- none yet") + found_part + past_part + book_part
                   + "\n\nThe chat so far:\n" + (recent or "(new chat)")
                   + f"\n\nMichael: {text}\nAlf:")
     try:
         answer = tidy_catchphrases(ask_alf(prompt, json_mode=False, system=system, place_now=here).strip(), last_alf_text())
+        answer = drop_choice_list(answer)
     except Exception as e:
         answer = "Sorry, my brain didn't answer just then. Please try again in a minute."
         log("chat_failed", error=str(e)[:160])
-    chat.append({"who": "alf", "text": answer[:2000], "t": stamp(), "speed": LAST_SPEED.get("words_per_second")})
+    line = {"who": "alf", "text": answer[:2000], "t": stamp(), "speed": LAST_SPEED.get("words_per_second")}
+    asks_switch = re.search(r"\b(turn|switch|put|open|close|start|stop|lock|unlock)\b", text, re.I)   # lock/unlock: fix 26 Dec
+    banned = never_words_in(text) if asks_switch else []
+    want = None if banned else find_switch(text, looked)   # 0.11.0: the gate decides, never the brain
+    if banned:
+        line["text"] = (f"I'm not allowed to touch anything to do with the {banned[0]}, pal. It's on my never list. "
+                        "Only you can change that list, in My Alf.")
+        log("switch_never", words=banned[:3])
+    if want:
+        g = gate(want["entity_id"], want["name"])
+        if g == "never":
+            line["text"] = (f"I'm not allowed to switch the {want['name']}, pal. It's on my never list. "
+                            "Only you can change that list, in My Alf.")
+            log("switch_never", entity_id=want["entity_id"])
+        else:   # 'ask' (and 'alone' still asks at this first step, his Q2 A)
+            line["text"] = f"Shall I turn the {want['name']} {want['words']}? Say yes and I'll do it."
+            line["offer"] = dict(want, t=stamp())
+            log("switch_offered", entity_id=want["entity_id"], service=want["service"])
+    chat.append(line)
     with LOCK:
         save(CHAT, chat[-300:])
-    log("chat", chars=len(text), history_used=len(past))
+    log("chat", chars=len(text), history_used=len(past), library_used=len(books), readings_found=len(looked))
     threading.Thread(target=chat_facts, daemon=True).start()
     return {"chat": chat[-60:]}
 
@@ -1949,7 +2331,9 @@ def status_report():
             "rules_from_claude": len(extra_rules()),
             "things_alf_can_see": len(ladder),
         },
-        "read_only": True,
+        "read_only": False,
+        "switching": dict(permissions(), fixed_never_words=len(NEVER_WORDS), done_today=sum(
+            1 for l in (open(ACTIONS).read().splitlines() if os.path.exists(ACTIONS) else []) if l[7:17] == stamp()[:10])),
         "version": VERSION,
         "memory": MEMORY.report(),
         "apps": apps_progress(),
@@ -2003,6 +2387,14 @@ class Api(BaseHTTPRequestHandler):
             return self.reply(200, apps_progress())
         if path == "/api/said":   # 0.8.0: what Alf said by himself, for Home Assistant's quiet message
             return self.reply(200, {"said": [c for c in load(CHAT, []) if c.get("own")][-20:]})
+        if path == "/api/permissions":   # 0.11.0
+            return self.reply(200, dict(permissions(), fixed_never_domains=sorted(NEVER_DOMAINS), fixed_never_words=NEVER_WORDS))
+        if path == "/api/actions":   # 0.11.0: the last 30 things Alf switched (after Michael's yes)
+            try:
+                rows = [json.loads(l) for l in open(ACTIONS).read().splitlines()[-30:]]
+            except OSError:
+                rows = []
+            return self.reply(200, {"actions": rows[::-1]})
         if path == "/api/unusual":
             return self.reply(200, {"items": load(UNUSUAL, [])[-100:], "normals": load(NORMALS, {}).get("made")})
         self.reply(404, {"error": "not found"})
@@ -2099,6 +2491,22 @@ class Api(BaseHTTPRequestHandler):
             if out.get("changed"):
                 threading.Thread(target=MEMORY.sync, daemon=True).start()
             return self.reply(400 if "error" in out else 200, out)
+        if path == "/api/permissions":   # 0.11.0 (his msg 6): only his My Alf app (through HA) or Claude Code; never the chat
+            p = load(PERMISSIONS, {})
+            if "may_switch" in data:
+                p["may_switch"] = bool(data["may_switch"])
+            for key in ("never", "allowed_alone"):
+                for w in data.get("add_" + key, []) or []:
+                    w = str(w).strip()[:80]
+                    if w and w not in p.setdefault(key, []):
+                        p[key].append(w)
+                for w in data.get("remove_" + key, []) or []:
+                    p[key] = [x for x in p.get(key, []) if x != str(w).strip()]
+            p["changed"], p["by"] = stamp(), ("claude" if from_claude(self.client_address[0]) else "michael")
+            with LOCK:
+                save(PERMISSIONS, p)
+            log("permissions_changed", by=p["by"])
+            return self.reply(200, permissions())
         if path == "/api/look-now":
             threading.Thread(target=hourly_look, daemon=True).start()
             return self.reply(202, {"started": "look"})
@@ -2146,6 +2554,7 @@ if __name__ == "__main__":
     log("started", version=VERSION)
     threading.Thread(target=MEMORY.start, daemon=True).start()
     threading.Thread(target=HOUSE.refresh, daemon=True).start()
+    threading.Thread(target=LIBRARY.refresh, daemon=True).start()
     threading.Thread(target=scheduler, daemon=True).start()
     threading.Thread(target=talk_loop, daemon=True).start()
     ThreadingHTTPServer(("0.0.0.0", 8099), Api).serve_forever()
