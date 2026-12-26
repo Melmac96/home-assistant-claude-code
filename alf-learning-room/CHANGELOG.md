@@ -1,4 +1,6 @@
 # Changelog
+## 0.7.0
+- Alf spots anything unusual, energy jumps too (step 2). Once a day he works out each number reading's range at each hour of the day from Home Assistant's own hourly readings (4 weeks, read only). A reading beyond anything seen at that time of day in 4 weeks, on 2 looks in a row (30 min), is unusual; a one-look blip is forgotten. Plain counting, no brain. /api/unusual lists them in plain words; Claude Code answers each one (fine or problem, with the reason) through POST /api/unusual/<key>.
 ## 0.6.1
 - Facts from the chat are steadier: worked examples, a second "did he really say this?" check, and every number or name in a fact must be in his own words (the first live run wrote 'likes the heating at 21°C' when he never said 21).
 ## 0.6.0

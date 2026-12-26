@@ -45,8 +45,10 @@ LOG = os.path.join(DATA, "learn-log.jsonl")
 ENGINE = os.path.join(DATA, "engine.jsonl")
 CHAT = os.path.join(DATA, "chat.json")
 MEMORY_DIR = os.path.join(DATA, "memory")
+NORMALS = os.path.join(DATA, "normals.json")   # 0.7.0: each reading's normal range for each hour of the day
+UNUSUAL = os.path.join(DATA, "unusual.json")   # 0.7.0: readings outside their normal range, and what Claude said about each
 APPS_DIR = os.path.join(DATA, "apps")   # facts from Michael's own My apps, sent in by Home Assistant every 15 min (his yes 25 Dec 2026)
-VERSION = "0.6.1"
+VERSION = "0.7.0"
 
 AREAS = {
     "day": "You and your day",
@@ -87,6 +89,14 @@ CLEVER = os.environ.get("ALF_CLEVER", "/config/clever.json")   # weekly Clever t
 # Michael says in the chat. Only on the laptop (the mini PC took 232 s for one sentence, 25 Dec). Each fact goes on his
 # "to check" list like any note Alf works out himself, so nothing reaches Alf's memory until Michael marks it right.
 CHAT_FACTS_MAX = 5            # at most this many facts from one message
+# 0.7.0 (Michael 26 Dec 2026, agreed order step 2): Alf spots anything unusual, energy jumps too, and passes it to Claude.
+# Plain counting, no brain: the normal range for each number reading at each hour of the day comes from Home Assistant's
+# own hourly averages (kept for months; history itself only keeps 2 days). Outside it on 2 looks in a row (30 min) = unusual.
+NORMAL_DAYS = 28              # days of hourly readings the normal range is worked out from
+NORMAL_MIN_DAYS = 10          # an hour needs this many days before Alf judges it
+UNUSUAL_LOOKS = 2             # looks in a row outside the range before it counts
+UNUSUAL_KEEP = 300
+UNUSUAL_MARGIN = {"W": 30, "°C": 1.0, "%": 5, "ppm": 100, "µg/m³": 10, "kWh": 0.5}   # least gap outside the range, by unit
 CHAT_FACTS_BATCH = 5          # messages looked at in one go (older ones wait for the next pass)
 
 LOCK = threading.Lock()
@@ -163,6 +173,73 @@ class ReadOnlyHA:
         )
         with urllib.request.urlopen(req, timeout=20) as r:
             return json.load(r)
+
+    def get_hourly(self, entity_ids, days):
+        """Read Home Assistant's own hourly averages (min, max, mean) for number readings. One websocket question,
+        recorder/statistics_during_period only: it reads, it never writes."""
+        import base64, struct
+        ids = sorted(set(e for e in entity_ids if re.fullmatch(r"[a-z_]+\.[a-z0-9_]+", e)))
+        if not ids:
+            return {}
+        s = socket.create_connection(("supervisor", 80), timeout=60)
+        try:
+            key = base64.b64encode(os.urandom(16)).decode()
+            s.sendall(("GET /core/websocket HTTP/1.1\r\nHost: supervisor\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                       f"Sec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n").encode())
+            buf = b""
+            while b"\r\n\r\n" not in buf:
+                buf += s.recv(4096)
+            head, st = buf.split(b"\r\n\r\n", 1)
+            if b" 101 " not in head.split(b"\r\n")[0]:
+                raise OSError("websocket refused")
+            box = {"b": st}
+
+            def need(n):
+                while len(box["b"]) < n:
+                    chunk = s.recv(65536)
+                    if not chunk:
+                        raise OSError("websocket closed")
+                    box["b"] += chunk
+                out, box["b"] = box["b"][:n], box["b"][n:]
+                return out
+
+            def recv():
+                data = b""
+                while True:
+                    h = need(2)
+                    fin, op, n = h[0] & 0x80, h[0] & 0xF, h[1] & 0x7F
+                    if n == 126:
+                        n = struct.unpack(">H", need(2))[0]
+                    elif n == 127:
+                        n = struct.unpack(">Q", need(8))[0]
+                    payload = need(n)
+                    if op == 8:
+                        raise OSError("websocket closed")
+                    if op in (0, 1):
+                        data += payload
+                        if fin:
+                            return json.loads(data.decode())
+
+            def send(obj):
+                d, mask = json.dumps(obj).encode(), os.urandom(4)
+                n = len(d)
+                hdr = bytes([0x81]) + (bytes([0x80 | n]) if n < 126 else bytes([0xFE]) + struct.pack(">H", n) if n < 65536
+                                       else bytes([0xFF]) + struct.pack(">Q", n))
+                s.sendall(hdr + mask + bytes(b ^ mask[i % 4] for i, b in enumerate(d)))
+
+            recv()
+            send({"type": "auth", "access_token": env("SUPERVISOR_TOKEN")})
+            if recv().get("type") != "auth_ok":
+                raise OSError("websocket sign-in refused")
+            start = (datetime.now(UK) - timedelta(days=days)).isoformat(timespec="seconds")
+            send({"id": 1, "type": "recorder/statistics_during_period", "start_time": start, "statistic_ids": ids,
+                  "period": "hour", "types": ["mean", "min", "max"]})
+            while True:
+                r = recv()
+                if r.get("id") == 1 and r.get("type") == "result":
+                    return r.get("result") or {}
+        finally:
+            s.close()
 
     def get_history(self, entity_ids, hours):
         """Read (GET) Home Assistant's own history for a few entities: exact change times, nothing written."""
@@ -437,6 +514,117 @@ def hourly_look():
     set_status(last_hourly=stamp(), next_look=(now_uk() + timedelta(minutes=LOOK_EVERY_MIN)).isoformat(timespec="seconds"),
                learning_now="Resting until the next look")
     log("hourly_look", kept=len(rows))
+    try:
+        check_unusual(rows)
+    except Exception as e:
+        log("unusual_failed", error=str(e)[:200])
+
+
+# ---------- Spotting the unusual (0.7.0, see NORMAL_DAYS) ----------
+def number(v):
+    try:
+        f = float(v)
+        return f if f == f else None
+    except (TypeError, ValueError):
+        return None
+
+
+def pct(values, p):
+    v = sorted(values)
+    return v[min(len(v) - 1, max(0, round(p * (len(v) - 1))))]
+
+
+def build_normals():
+    """Once a day: each number reading's normal range for each hour of the day (UK), from Home Assistant's hourly averages."""
+    ladder = [i for i in load(LADDER, []) if i["area"] not in locked_areas() and number(i.get("last_value")) is not None
+              and i.get("value", "state") == "state"]
+    try:
+        stats = HA.get_hourly([i["entity_id"] for i in ladder], NORMAL_DAYS)
+    except Exception as e:
+        log("normals_failed", error=str(e)[:200])
+        return
+    normals = {}
+    for i in ladder:
+        hours = {}
+        for row in stats.get(i["entity_id"], []):
+            lo, hi = number(row.get("min")), number(row.get("max"))
+            if lo is None or hi is None:
+                continue
+            h = datetime.fromtimestamp(row["start"] / 1000, UK).hour
+            hours.setdefault(h, []).append((lo, hi, number(row.get("mean"))))
+        ranges = {}
+        for h, rows in hours.items():
+            if len(rows) >= NORMAL_MIN_DAYS:
+                # the lowest and highest seen at this time of day (this hour and the ones either side) in 4 weeks, so
+                # chores done on only a few days (the tumble dryer at 1pm) are not unusual; only something never seen is
+                near = rows + hours.get((h - 1) % 24, []) + hours.get((h + 1) % 24, [])
+                means = [m for _, _, m in rows if m is not None]
+                ranges[str(h)] = [round(min(r[0] for r in near), 2), round(max(r[1] for r in near), 2),
+                                  round(pct(means, 0.5), 2) if means else None]
+        if ranges:
+            normals[i["id"]] = {"entity_id": i["entity_id"], "name": i["name"], "unit": i.get("unit", ""), "hours": ranges}
+    with LOCK:
+        save(NORMALS, {"made": stamp(), "days": NORMAL_DAYS, "items": normals})
+    set_status(last_normals=stamp(), readings_with_normals=len(normals))
+    log("normals", items=len(normals), of=len(ladder))
+
+
+def nice(v, unit):
+    v = round(v) if abs(v) >= 100 else round(v, 1)
+    return f"{v:,}{unit}" if unit in ("%", "°C") else f"{v:,} {unit}".strip()
+
+
+def check_unusual(rows):
+    """After each look: any number reading outside its normal range for this hour, on 2 looks in a row, is unusual."""
+    normals = load(NORMALS, {}).get("items", {})
+    if not normals:
+        return
+    hour = str(now_uk().hour)
+    items = load(UNUSUAL, [])
+    live = {u["id"]: u for u in items if u["status"] in ("watching", "open")}
+    seen = set()
+    for row in rows:
+        n, v = normals.get(row["id"]), number(row["v"])
+        if not n or v is None or hour not in n["hours"]:
+            continue
+        lo, hi, typical = n["hours"][hour]
+        margin = max(UNUSUAL_MARGIN.get(n["unit"], 0), 0.1 * (hi - lo))
+        way = "high" if v > hi + margin else "low" if v < lo - margin else None
+        u = live.get(row["id"])
+        if way:
+            seen.add(row["id"])
+            if u and u["way"] == way:
+                u.update(last_seen=row["t"], value=v, looks=u["looks"] + 1)
+                u["peak"] = max(u["peak"], v) if way == "high" else min(u["peak"], v)
+                if u["status"] == "watching" and u["looks"] >= UNUSUAL_LOOKS:
+                    u["status"] = "open"
+                    log("unusual", name=n["name"], way=way, value=v)
+            else:
+                if u:
+                    u["status"] = "gone" if u["status"] == "watching" else "over"
+                items.append({"id": row["id"], "key": uuid.uuid4().hex[:8], "name": n["name"], "entity_id": n["entity_id"],
+                              "unit": n["unit"], "way": way, "value": v, "peak": v, "low": lo, "high": hi, "typical": typical,
+                              "hour": int(hour), "started": row["t"], "last_seen": row["t"], "looks": 1, "status": "watching"})
+    for rid, u in live.items():
+        if rid not in seen:
+            u["status"] = "gone" if u["status"] == "watching" else "over"   # a one-look blip is forgotten
+            if u["status"] == "over":
+                u["ended"] = stamp()
+    items = [u for u in items if u["status"] != "gone"][-UNUSUAL_KEEP:]
+    for u in items:
+        u["words"] = unusual_words(u)
+    with LOCK:
+        save(UNUSUAL, items)
+    set_status(unusual_open=sum(1 for u in items if u["status"] == "open"), last_unusual_check=stamp())
+
+
+def unusual_words(u):
+    when = f"{u['hour'] % 12 or 12}{'am' if u['hour'] < 12 else 'pm'}"
+    what = "higher" if u["way"] == "high" else "lower"
+    edge = nice(u["high"] if u["way"] == "high" else u["low"], u["unit"])
+    text = (f"{u['name']} was {nice(u['peak'], u['unit'])}, {what} than anything seen around {when} in the last 4 weeks "
+            f"({'highest' if u['way'] == 'high' else 'lowest'} before: {edge}), from {u['started'][11:16]}")
+    return text + (f" to {u['ended'][11:16]} UK time." if u.get("ended") else " UK time, still going." if u["status"] == "open" else " UK time.")
 
 
 def trim_readings():
@@ -1237,6 +1425,8 @@ def status_report():
             "notes_to_check": sum(1 for n in notes if n["status"] == "new"),
             "notes_wrong": sum(1 for n in notes if n["status"] == "wrong"),
             "notes_from_apps": sum(1 for n in notes if n["status"] == "right" and n.get("source") == "app"),
+            "unusual_open": sum(1 for u in load(UNUSUAL, []) if u["status"] == "open"),
+            "unusual_this_week": sum(1 for u in load(UNUSUAL, []) if u["started"] >= (now_uk() - timedelta(days=7)).isoformat()),
             "notes_from_chat": sum(1 for n in notes if n["status"] == "right" and n.get("source") == "chat"),
             "chat_facts_to_check": sum(1 for n in notes if n["status"] == "new" and n.get("source") == "chat"),
             "questions_waiting": sum(1 for q in questions if q["status"] == "waiting"),
@@ -1296,6 +1486,8 @@ class Api(BaseHTTPRequestHandler):
             return self.reply(200, {"chat": load(CHAT, [])[-60:]})
         if path == "/api/apps":
             return self.reply(200, apps_progress())
+        if path == "/api/unusual":
+            return self.reply(200, {"items": load(UNUSUAL, [])[-100:], "normals": load(NORMALS, {}).get("made")})
         self.reply(404, {"error": "not found"})
 
     def do_POST(self):
@@ -1306,6 +1498,18 @@ class Api(BaseHTTPRequestHandler):
             data = self.body()
         except ValueError:
             return self.reply(400, {"error": "bad request"})
+        m = re.fullmatch(r"/api/unusual/([0-9a-f]{8})", path)
+        if m:   # 0.7.0: Claude says what an unusual reading was (fine, or a problem to fix), with the reason
+            if not from_claude(self.client_address[0]) or data.get("verdict") not in ("fine", "problem"):
+                return self.reply(403, {"error": "only Claude Code can answer these"})
+            with LOCK:
+                items = load(UNUSUAL, [])
+                for u in items:
+                    if u["key"] == m.group(1):
+                        u.update(verdict=data["verdict"], why=str(data.get("why", "")).strip()[:400], checked=stamp())
+                        save(UNUSUAL, items)
+                        return self.reply(200, u)
+            return self.reply(404, {"error": "not found"})
         m = re.fullmatch(r"/api/notes/([0-9a-f]{8})", path)
         if m and str(data.get("mark") or "").startswith("partly:"):   # My Alf sends 'partly:<his version>' until HA passes "text"
             data["text"], data["mark"] = str(data["mark"])[7:], "partly"
@@ -1402,6 +1606,9 @@ def scheduler():
             last_step = s.get("last_step")
             if not last_step or now - datetime.fromisoformat(last_step) >= timedelta(minutes=STEP_EVERY_MIN):
                 learning_step()
+            made = (load(NORMALS, {}).get("made") or "")
+            if not made or now - datetime.fromisoformat(made) >= timedelta(hours=24):
+                build_normals()   # once a day (and at the first start of 0.7.0)
             threading.Thread(target=chat_facts, daemon=True).start()   # lines said while the laptop was off are looked at once it is back
         except Exception as e:
             log("scheduler_error", error=str(e)[:200])

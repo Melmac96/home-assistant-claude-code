@@ -1,5 +1,5 @@
 name: "Alf Learning Room"
-version: "0.6.1"
+version: "0.7.0"
 slug: "alf-learning-room"
 description: "Alf's private Learning Room: a read-only look at the home, his notes and his questions for Michael."
 url: "https://github.com/Melmac96/home-assistant-claude-code"
