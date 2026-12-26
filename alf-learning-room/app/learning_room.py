@@ -46,7 +46,7 @@ ENGINE = os.path.join(DATA, "engine.jsonl")
 CHAT = os.path.join(DATA, "chat.json")
 MEMORY_DIR = os.path.join(DATA, "memory")
 APPS_DIR = os.path.join(DATA, "apps")   # facts from Michael's own My apps, sent in by Home Assistant every 15 min (his yes 25 Dec 2026)
-VERSION = "0.5.0"
+VERSION = "0.5.1"
 
 AREAS = {
     "day": "You and your day",
@@ -1176,6 +1176,8 @@ class Api(BaseHTTPRequestHandler):
         except ValueError:
             return self.reply(400, {"error": "bad request"})
         m = re.fullmatch(r"/api/notes/([0-9a-f]{8})", path)
+        if m and str(data.get("mark") or "").startswith("partly:"):   # My Alf sends 'partly:<his version>' until HA passes "text"
+            data["text"], data["mark"] = str(data["mark"])[7:], "partly"
         if m and data.get("mark") == "partly":
             # 0.5.0 (his A, 25 Dec 2026): partly right = the note is kept out (wrong, with his reason) and his own right
             # version is saved as a "You told Alf" note, so the right part is learnt and the wrong part never comes back

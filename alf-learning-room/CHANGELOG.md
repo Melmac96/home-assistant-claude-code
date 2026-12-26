@@ -1,4 +1,6 @@
 # Changelog
+## 0.5.1
+- My Alf can send Partly right as one word ("partly:" and his version), so it works before Home Assistant's next restart.
 ## 0.5.0
 - Alf's full character (his yes 25 Dec 2026): chats send his character sheet first as a fixed message and the clock last (Gemini's speed tip), with extra chat rules. Only when he thinks on the laptop's bigger brain; on the mini PC's small brain he talks as before.
 - Partly right (his A, 25 Dec 2026): a note can be marked partly right with Michael's right version. The old note is kept out (with his version as the reason) and his version becomes a "You told Alf" note.
