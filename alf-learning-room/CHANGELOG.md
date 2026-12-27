@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.15.2
+- The library is re-read (only changed shelves) at most every 5 minutes when Alf looks something up, so each new lesson reaches him within minutes instead of the next night.
+
 ## 0.15.1
 - Claude's lessons (Michael 27 Dec 2026, his Q2 A + Q3 B): the new 'lessons' library shelf (made-up Home Assistant problems Alf has practised, with Claude's answers) is looked up in chats, like the manuals.
 

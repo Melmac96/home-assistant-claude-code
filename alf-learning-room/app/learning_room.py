@@ -52,7 +52,7 @@ MEMORY_DIR = os.path.join(DATA, "memory")
 NORMALS = os.path.join(DATA, "normals.json")   # 0.7.0: each reading's normal range for each hour of the day
 UNUSUAL = os.path.join(DATA, "unusual.json")   # 0.7.0: readings outside their normal range, and what Claude said about each
 APPS_DIR = os.path.join(DATA, "apps")   # facts from Michael's own My apps, sent in by Home Assistant every 15 min (his yes 25 Dec 2026)
-VERSION = "0.15.1"
+VERSION = "0.15.2"
 
 AREAS = {
     "day": "You and your day",
@@ -891,6 +891,12 @@ class Library:
             self._lock.release()
 
     def search(self, qvec, limit=2, shelves=CHAT_SHELVES):
+        if time.time() - getattr(self, "looked_at", 0) > 300:   # 0.15.2: new lessons reach him within 5 minutes
+            self.looked_at = time.time()                         # (refresh only re-reads shelves whose files changed)
+            try:
+                self.refresh()
+            except Exception as e:
+                log("library_refresh_failed", error=str(e)[:120])
         if not qvec or not self.shelves:
             return []
         size = sum(x * x for x in qvec) ** 0.5 or 1.0
