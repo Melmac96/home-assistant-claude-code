@@ -52,7 +52,7 @@ MEMORY_DIR = os.path.join(DATA, "memory")
 NORMALS = os.path.join(DATA, "normals.json")   # 0.7.0: each reading's normal range for each hour of the day
 UNUSUAL = os.path.join(DATA, "unusual.json")   # 0.7.0: readings outside their normal range, and what Claude said about each
 APPS_DIR = os.path.join(DATA, "apps")   # facts from Michael's own My apps, sent in by Home Assistant every 15 min (his yes 25 Dec 2026)
-VERSION = "0.12.4"
+VERSION = "0.12.5"
 
 AREAS = {
     "day": "You and your day",
@@ -71,6 +71,11 @@ READINGS_KEEP_DAYS = 60
 # Slow, all-day learning (Michael 25 Dec 2026: "let it run constantly but at a slower speed so it's just constantly learning")
 LOOK_EVERY_MIN = 15            # a look round the home every 15 minutes (was every hour)
 STEP_EVERY_MIN = 15            # a small learning step every 15 minutes, day and night (his B, 25 Dec 2026); the big 02:30 review stays
+STEP_EVERY_UP_MIN = 5          # every 5 minutes while he is up (his Q1 B, 27 Dec 2026); still 15 while he sleeps
+
+
+def step_gap():
+    return STEP_EVERY_MIN if asleep() else STEP_EVERY_UP_MIN
 STEP_NOTES, STEP_QUESTIONS = 2, 1
 # Michael 26 Dec 2026 (his A, after marking 23 notes wrong in one morning): never repeat a wrong note, and only bring
 # a note once it was seen on 2 different days. Same meaning = memory-model likeness at or above these levels
@@ -1576,7 +1581,7 @@ def night_learning():
 
 
 def learning_step():
-    """A small learning step (every STEP_EVERY_MIN minutes): one area at a time, last 6 hours, gentle on the processor."""
+    """A small learning step (every 5 minutes while he is up, 15 while he sleeps): one area at a time, last 6 hours, gentle on the processor."""
     s = load(STATUS, {})
     try:
         cpu = float(HA.get_state(SYSTEM_READINGS["processor"]).get("state"))
@@ -1600,7 +1605,7 @@ def learning_step():
 
 
 def _next_step():
-    return (now_uk() + timedelta(minutes=STEP_EVERY_MIN)).isoformat(timespec="seconds")
+    return (now_uk() + timedelta(minutes=step_gap())).isoformat(timespec="seconds")
 
 
 def learn(kind="night", focus=None):
@@ -3914,7 +3919,7 @@ def scheduler():
                 set_status(last_hints_try=now.isoformat(timespec="seconds"))
                 make_hints()   # his Q2 A; waits for the laptop, tried again every 30 minutes
             last_step = s.get("last_step")
-            if not last_step or now - datetime.fromisoformat(last_step) >= timedelta(minutes=STEP_EVERY_MIN):
+            if not last_step or now - datetime.fromisoformat(last_step) >= timedelta(minutes=step_gap()):
                 learning_step()
             made = (load(NORMALS, {}).get("made") or "")
             if not made or now - datetime.fromisoformat(made) >= timedelta(hours=24):

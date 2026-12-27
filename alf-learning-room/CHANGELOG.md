@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.12.5
+- A small learning step every 5 minutes while Michael is up (still every 15 while he sleeps). His Q1 B, 27 Dec 2026.
+
 ## 0.12.4
 - Switch words (27 Dec 2026, from the first busy test): "unplug the ...", "kill the power to ..." and "cut ..." now offer to switch the plug off (before, they offered nothing). A plain "switch off the bedroom air purifier" still means the purifier itself (his rule: the plug only when he says plug).
 - Busy-mode rewording checks skip a rewording that adds or drops the word plug, as that names a different device (it had wrongly counted Alf's right pick as a miss).
