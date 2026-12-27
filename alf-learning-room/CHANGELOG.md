@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.15.0
+- The weekly Brain test (Michael 27 Dec 2026, his Q1 A): /api/exam asks one test question through exactly the same prompt as a real chat (memory, readings, house history, library, character), with nothing saved, offered or switched. Only Claude Code can call it. The chat prompt is now built in chat_prompt(), shared by the chat and the test.
+- Status gives the Brain scores (brain.json, scores only) for My Alf's new Brain page.
+
 ## 0.14.0
 - On and off history (Michael 27 Dec 2026, his Q1 A + Q2 B): lights, every presence zone on its own, TVs, doors and windows, fans, heating (when it was actually heating), Milo's room and the rest are read from the long-term store (InfluxDB) with Alf's own look-only login (/config/influx.json, private). Code works out each day's times on, time on in all, first on and last off, and drop-outs; the brain only writes patterns. Records go back to 23 Oct 2026.
 - Three tracks with their own bookmarks: useful number readings, on and off devices, then batteries and light levels last (they start once the first two are up to date). The 0.13.0 bookmark carries on as the first track; that week starts again from part 1.

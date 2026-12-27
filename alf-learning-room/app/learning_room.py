@@ -52,7 +52,7 @@ MEMORY_DIR = os.path.join(DATA, "memory")
 NORMALS = os.path.join(DATA, "normals.json")   # 0.7.0: each reading's normal range for each hour of the day
 UNUSUAL = os.path.join(DATA, "unusual.json")   # 0.7.0: readings outside their normal range, and what Claude said about each
 APPS_DIR = os.path.join(DATA, "apps")   # facts from Michael's own My apps, sent in by Home Assistant every 15 min (his yes 25 Dec 2026)
-VERSION = "0.14.0"
+VERSION = "0.15.0"
 
 AREAS = {
     "day": "You and your day",
@@ -100,6 +100,7 @@ ALLOWED_IPS = {"172.30.32.2", "172.30.32.1"}   # only Home Assistant (its ingres
 CLAUDE_HOST = "289857c9-my-claude-code-ui"
 RULES = os.environ.get("ALF_RULES", "/config/rules.json")   # extra rules Claude Code gave Alf, each with its why (private)
 CLEVER = os.environ.get("ALF_CLEVER", "/config/clever.json")   # weekly Clever test scores from the mini PC side (scores only, 0.5.2)
+BRAIN = os.environ.get("ALF_BRAIN", "/config/brain.json")   # 0.15.0: weekly Brain test scores from the Mini PC side (scores only)
 # 0.6.0 (Michael 26 Dec 2026, Alf's bigger memory, agreed order step 1): the laptop brain pulls new facts out of what
 # Michael says in the chat. Only on the laptop (the mini PC took 232 s for one sentence, 25 Dec). Each fact goes on his
 # "to check" list like any note Alf works out himself, so nothing reaches Alf's memory until Michael marks it right.
@@ -3753,34 +3754,9 @@ MEMORY = AlfMemory()
 
 
 # ---------- Chat with Alf (the My Alf app's Chat page) ----------
-def chat_with_alf(text):
-    text = str(text or "").strip()[:1000]
-    if not text:
-        return {"error": "nothing to say"}
-    chat = load(CHAT, [])
-    chat.append({"who": "michael", "text": text, "t": stamp()})
-    picked = answer_which(text, chat)   # 0.11.3: his answer to Alf's 'which one?'
-    if picked:
-        chat.append(picked)
-        with LOCK:
-            save(CHAT, chat[-300:])
-        log("chat", chars=len(text), which_answer=True)
-        return {"chat": chat[-60:]}
-    said = answer_offer(text, chat)   # 0.11.0: his yes or no to Alf's last offer to switch something
-    if said is not None:
-        chat.append({"who": "alf", "text": said, "t": stamp()})
-        with LOCK:
-            save(CHAT, chat[-300:])
-        log("chat", chars=len(text), offer_answer=True)
-        return {"chat": chat[-60:]}
-    IDLE_STATE["chat_at"] = time.time()   # 0.12.0: idle jobs wait while he chats
-    quick = quick_answer(text)   # 0.12.0 (his addendum): repeat status questions answered by code, no brain
-    if quick:
-        chat.append({"who": "alf", "text": quick, "t": stamp(), "quick": True})
-        with LOCK:
-            save(CHAT, chat[-300:])
-        log("chat", chars=len(text), quick=True)
-        return {"chat": chat[-60:]}
+def chat_prompt(text, chat):
+    """0.15.0: the prompt a real chat sends (memory, readings, house history, library, character), so the weekly
+    Brain test asks exactly the way he answers Michael. Nothing is saved here."""
     remembered = MEMORY.recall(text) or [n["text"] for n in load(NOTES, []) if n["status"] == "right"][-20:]
     latest = [f"- {i['name']}: {i.get('last_value')}{i.get('unit', '')} (at {str(i.get('last_checked') or '')[11:16]})"
               for i in load(LADDER, []) if i["area"] not in locked_areas() and i.get("last_value") is not None]
@@ -3842,6 +3818,55 @@ def chat_with_alf(text):
                   + "\n\nLatest readings:\n" + ("\n".join(latest) or "- none yet") + found_part + past_part + book_part
                   + "\n\nThe chat so far:\n" + (recent or "(new chat)")
                   + f"\n\nMichael: {text}\nAlf:")
+    return system, prompt, here, looked, past, books
+
+
+
+def exam_answer(text):
+    """0.15.0 (Michael 27 Dec 2026, his Q1 A: the weekly Brain test). One test question through the same prompt as a
+    real chat, with an empty chat. Nothing is saved, nothing is offered or switched, no facts are taken from it.
+    Only Claude Code's weekly test calls this."""
+    text = str(text or "").strip()[:1000]
+    if not text:
+        return {"error": "nothing to ask"}
+    t0 = time.time()
+    system, prompt, here, looked, past, books = chat_prompt(text, [{"who": "michael", "text": text, "t": stamp()}])
+    try:
+        answer = drop_choice_list(ask_alf(prompt, json_mode=False, system=system, place_now=here).strip())
+    except Exception as e:
+        return {"error": "the brain did not answer: " + str(e)[:120]}
+    return {"answer": answer[:2000], "seconds": round(time.time() - t0, 1), "brain": here[0], "model": here[2],
+            "library_used": len(books), "history_used": len(past), "readings_found": len(looked)}
+
+def chat_with_alf(text):
+    text = str(text or "").strip()[:1000]
+    if not text:
+        return {"error": "nothing to say"}
+    chat = load(CHAT, [])
+    chat.append({"who": "michael", "text": text, "t": stamp()})
+    picked = answer_which(text, chat)   # 0.11.3: his answer to Alf's 'which one?'
+    if picked:
+        chat.append(picked)
+        with LOCK:
+            save(CHAT, chat[-300:])
+        log("chat", chars=len(text), which_answer=True)
+        return {"chat": chat[-60:]}
+    said = answer_offer(text, chat)   # 0.11.0: his yes or no to Alf's last offer to switch something
+    if said is not None:
+        chat.append({"who": "alf", "text": said, "t": stamp()})
+        with LOCK:
+            save(CHAT, chat[-300:])
+        log("chat", chars=len(text), offer_answer=True)
+        return {"chat": chat[-60:]}
+    IDLE_STATE["chat_at"] = time.time()   # 0.12.0: idle jobs wait while he chats
+    quick = quick_answer(text)   # 0.12.0 (his addendum): repeat status questions answered by code, no brain
+    if quick:
+        chat.append({"who": "alf", "text": quick, "t": stamp(), "quick": True})
+        with LOCK:
+            save(CHAT, chat[-300:])
+        log("chat", chars=len(text), quick=True)
+        return {"chat": chat[-60:]}
+    system, prompt, here, looked, past, books = chat_prompt(text, chat)
     try:
         answer = tidy_catchphrases(ask_alf(prompt, json_mode=False, system=system, place_now=here).strip(), last_alf_text())
         answer = drop_choice_list(answer)
@@ -4308,6 +4333,7 @@ def status_report():
         "apps": apps_progress(),
         "speed": s.get("last_speed") or {},
         "clever": load(CLEVER, {}),
+        "brain": load(BRAIN, {}),   # 0.15.0: the weekly Brain scores (overall + 10 Home Assistant subjects)
         "talk": {k: v for k, v in load(TALK, {}).items() if k in ("morning_said", "nap_said", "evening_said", "nap", "last_checked", "error")},
     }
 
@@ -4500,6 +4526,10 @@ class Api(BaseHTTPRequestHandler):
             return self.reply(202, {"started": "look"})
         if path == "/api/chat":
             return self.reply(200, chat_with_alf(data.get("text")))
+        if path == "/api/exam":   # 0.15.0: the weekly Brain test, only from Claude Code
+            if not from_claude(self.client_address[0]):
+                return self.reply(403, {"error": "only Claude Code can run the test"})
+            return self.reply(200, exam_answer(data.get("text")))
         if path == "/api/learn-now":
             threading.Thread(target=night_learning, daemon=True).start()
             return self.reply(202, {"started": "learning"})
