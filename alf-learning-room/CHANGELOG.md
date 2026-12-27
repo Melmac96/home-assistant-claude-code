@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.15.5
+- Version label inside the program brought up to date (0.15.4 still reported 0.15.3).
+
 ## 0.15.4
 - Power cut (Gemini's idea, Michael's A 27 Dec 2026): while the house power cut flag is on, Alf does no brain jobs (like when the laptop is on battery); the light code-only jobs carry on, and chat still works.
 
