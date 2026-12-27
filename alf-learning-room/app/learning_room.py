@@ -52,7 +52,7 @@ MEMORY_DIR = os.path.join(DATA, "memory")
 NORMALS = os.path.join(DATA, "normals.json")   # 0.7.0: each reading's normal range for each hour of the day
 UNUSUAL = os.path.join(DATA, "unusual.json")   # 0.7.0: readings outside their normal range, and what Claude said about each
 APPS_DIR = os.path.join(DATA, "apps")   # facts from Michael's own My apps, sent in by Home Assistant every 15 min (his yes 25 Dec 2026)
-VERSION = "0.12.0"
+VERSION = "0.12.1"
 
 AREAS = {
     "day": "You and your day",
@@ -823,14 +823,15 @@ HOUSE = HouseHistory()
 # ---------- 0.11.0 (Michael 26 Dec 2026): library shelves, any reading, switching only after his yes ----------
 LIBRARY_DIR = os.environ.get("ALF_LIBRARY", "/config/library")   # built by Claude from public downloads (his Q1 B, Q3 B, Q3 C)
 LIBRARY_FLOOR = {"ha-docs": 0.76, "examples": 0.78, "requests": 0.70}   # spare-copy tests 26 Dec 2026: house questions scored up to 0.72, HA questions 0.79-0.87
-CHAT_SHELVES = ("ha-docs", "examples", "uk-days", "his-devices")   # the request examples only help the switch check, never the chat
+CHAT_SHELVES = ("ha-docs", "examples", "uk-days", "his-devices", "manuals")   # the request examples only help the switch check, never the chat
 LIBRARY_NAMES = {"ha-docs": "Home Assistant's own help pages (general, not his house)",
                  "examples": "Home Assistant examples from other people's setups (general, not his house)",
                  "requests": "Examples of what people say and the Home Assistant action it means (general)",
                  "his-requests": "What Michael says and which of his own devices it means (checked by Claude)",
                  "uk-days": "UK bank holidays (gov.uk)",
                  "ha-intents": "Home Assistant's own everyday phrases (general)",
-                 "his-devices": "Every room and the devices in it, by their names in his Home Assistant"}
+                 "his-devices": "Every room and the devices in it, by their names in his Home Assistant",
+                 "manuals": "Makers' manuals, help pages, people's tips and the phone app's buttons for his own devices"}   # 0.12.1 (his Q2 A)
 
 
 class Library:
@@ -1249,6 +1250,10 @@ def answer_offer(text, chat):
         log("switch_failed", entity_id=offer["entity_id"], error=str(e)[:160])
         return f"I tried, but Home Assistant didn't take it. The {offer['name']} hasn't changed. I've noted it for Claude."
     log("switch_done", entity_id=offer["entity_id"], service=offer["service"], state=state)
+    try:
+        verified_add(offer, state)   # 0.12.1 (his Part 4): a command that worked
+    except Exception as e:
+        log("verified_failed", error=str(e)[:120])
     return f"I asked Home Assistant to turn the {offer['name']} {offer['words']}. It now shows: {state}."
 
 
@@ -1531,8 +1536,10 @@ def _ask_alf_now(prompt, json_mode, gentle, place, url, model, system="", temp=0
         "model": model,
         "messages": messages,
         "stream": False, "think": False,
-        "options": {"temperature": temp, "num_ctx": 8192}, "keep_alive": "5m",
+        "options": {"temperature": temp, "num_ctx": 8192},
     }
+    if place != "laptop":
+        req_body["keep_alive"] = "5m"   # 0.12.1 (his Part 4): on the laptop its own 30 minutes win (OLLAMA_KEEP_ALIVE=30m)
     if gentle and place == "mini PC":
         req_body["options"]["num_thread"] = GENTLE_THREADS
     if limit:
@@ -1764,7 +1771,7 @@ MISSES = os.path.join(DATA, "misses.json")
 CHECKS = os.path.join(DATA, "checks.json")
 ERRORS_FEED = os.environ.get("ALF_ERRORS", "/config/errors.json")   # written by Claude's error watch every 30 min (masked)
 REFERENCE = os.environ.get("ALF_REFERENCE", "/config/reference.md")   # the house reference sheet Claude keeps (private)
-IDLE = {"roundup": {"every_min": 60, "seconds": 120, "tokens": 260, "hours": 1, "lines": 4},
+IDLE = {"roundup": {"every_min": 60, "seconds": 120, "tokens": 320, "hours": 1, "lines": 6},
         "roundup_big": {"seconds": 300, "tokens": 700, "hours": 8, "lines": 10},
         "checks": {"every_min": 30, "batch": 6, "seconds": 60}}
 BIG_FROM, BIG_TO = 23, 7       # his Q2 B: "plus big ones overnight": the hourly round-up is the big kind 23:00-07:00 UK
@@ -1832,10 +1839,12 @@ def roundup_facts(hours):
     for u in load(UNUSUAL, []):
         if u.get("kind") != "history" and u["status"] in ("open", "over") and (u.get("last_seen") or u["started"]) >= since:
             facts.append(u.get("words") or unusual_words(u))
+    facts[:0] = patrol_facts(since)   # 0.12.1 (first, so the line limit never drops them): what the patrols found (batteries, dropouts, windows, power, automations)
     # only devices that NEWLY dropped out: things put away for months stay offline and are never reported (his rule)
     s = load(STATUS, {})
     seen_off, first = dict(s.get("not_answering_since") or {}), "not_answering_since" not in s
-    off_now = {i["id"]: i["name"] for i in load(LADDER, []) if i["area"] not in locked_areas() and i.get("ok") is False}
+    off_now = {i["id"]: i["name"] for i in load(LADDER, []) if i["area"] not in locked_areas() and i.get("ok") is False
+               and not any(p in str(i["id"]) for p in put_away())}
     seen_off = {k: v for k, v in seen_off.items() if k in off_now}
     for k in off_now:
         seen_off.setdefault(k, "2000-01-01T00:00:00+00:00" if first else stamp())
@@ -1980,6 +1989,8 @@ def check_examples(golden_only=False, batch=None):
 
 def quick_answer(text):
     """Repeat status questions answered by code straight away (no brain, nothing made up)."""
+    if BRIEF_WORDS.search(text):
+        return briefing_answer()   # 0.12.1: made ready before he asks
     if QUICK_BATTERY.search(text):
         low = []
         for x in all_states():
@@ -1999,13 +2010,47 @@ def quick_answer(text):
     return None
 
 
+def _code_jobs(s, now):
+    """0.12.1: jobs with no brain (patrols every 15 minutes, the memory tidy list at night). They run on the mini PC too."""
+    last = s.get("last_patrol")
+    if not last or now - datetime.fromisoformat(last) >= timedelta(minutes=PATROL_EVERY_MIN):
+        set_status(last_patrol=stamp())
+        try:
+            patrol()
+        except Exception as e:
+            log("patrol_failed", error=str(e)[:200])
+    if now.strftime("%H:%M") >= TIDY_AT and now.hour < 9 and (s.get("last_tidy") or "")[:10] != now.date().isoformat():
+        set_status(last_tidy=stamp())
+        try:
+            memory_tidy()
+        except Exception as e:
+            log("tidy_failed", error=str(e)[:200])
+
+
+def _brain_due(s, now):
+    """0.12.1: briefings first (they have a time), then the weekly golden set or a re-run after Claude changed his
+    examples, then round-ups and checks."""
+    day = now.date().isoformat()
+    for kind, (start, end) in BRIEF_AT.items():
+        if start <= now.strftime("%H:%M") < end and (s.get("last_brief_" + kind) or "")[:10] != day:
+            return "brief_" + kind
+    g = load(GOLDEN, {})
+    if now.weekday() == GOLDEN_WEEKDAY and now.strftime("%H:%M") >= GOLDEN_AT and (s.get("last_golden") or "")[:10] != day:
+        return "golden_weekly"
+    if g.get("shelf_mt") != _shelf_mt() and _shelf_mt():
+        return "golden_changed"
+    return None
+
+
 def _idle_turn():
     if options().get("idle_jobs") is False:
         return 300
+    s, now = load(STATUS, {}), now_uk()
+    _code_jobs(s, now)
     if time.time() - IDLE_STATE["last_job"] < IDLE_GAP:
         return 30
-    s, now = load(STATUS, {}), now_uk()
-    due = []
+    s = load(STATUS, {})
+    due = [j for j in [_brain_due(s, now)] if j]
     for job in ("roundup", "checks"):
         last = s.get("last_" + job)
         if not last or now - datetime.fromisoformat(last) >= timedelta(minutes=IDLE[job]["every_min"]):
@@ -2025,9 +2070,29 @@ def _idle_turn():
     on_battery = laptop and (lap.get("power") or {}).get("plugged_in") is False   # his laptop addendum: no brain jobs on battery
     _card_check(lap)
     job = due[0]
+    if job.startswith("golden") and (not laptop or on_battery):
+        set_status(idle_paused="the golden set waits for the laptop" + (" to be plugged in" if on_battery else ""))
+        due = due[1:]
+        if not due:
+            return 60
+        job = due[0]
     if job == "checks" and (not laptop or on_battery):
         set_status(last_checks=stamp(), idle_paused="checks wait for the laptop" + (" to be plugged in" if on_battery else ""))
         return 60
+    if job.startswith("brief_"):
+        set_status(**{"last_" + job: stamp()}, idle_paused=None)
+        make_briefing(job[6:], place if laptop and not on_battery else None)
+        IDLE_STATE["last_job"] = time.time()
+        set_status(learning_now="Resting until the next job")
+        return 30
+    if job.startswith("golden"):
+        if job == "golden_weekly":
+            set_status(last_golden=stamp())
+        set_status(idle_paused=None)
+        golden_run("the weekly run" if job == "golden_weekly" else "after a change to his examples")
+        IDLE_STATE["last_job"] = time.time()
+        set_status(learning_now="Resting until the next job")
+        return 30
     set_status(**{"last_" + job: stamp()}, idle_paused=None)
     if job == "roundup":
         roundup(place if laptop and not on_battery else None)   # code alone writes it when the laptop is off or on battery
@@ -2058,6 +2123,393 @@ def idle_loop():
             log("idle_error", error=str(e)[:200])
             wait = 120
         time.sleep(wait)
+
+
+# ---------- 0.12.1: the rest of his parts 4 and 5 (Michael 27 Dec 2026, his Q1 B: build now) ----------
+# Patrols are code only (no brain): they look, write what they find, and the round-ups and briefings carry it to him.
+# Nothing here switches anything, and nothing sends a phone message (his no-new-notifications rule).
+PATROL = os.path.join(DATA, "patrol.json")
+BRIEFINGS = os.path.join(DATA, "briefings.json")
+VERIFIED = os.path.join(DATA, "verified.jsonl")   # commands that worked after his yes (private, never in git)
+GOLDEN = os.path.join(DATA, "golden.json")
+TIDY = os.path.join(DATA, "tidy.json")
+TIDY_VECS = os.path.join(DATA, "tidy_vecs.json")
+PUT_AWAY = os.environ.get("ALF_PUT_AWAY", "/config/put_away.json")   # Claude keeps it; put-away things are never reported
+PUT_AWAY_DEFAULT = ["small_heater", "air_conditioner_hall"]   # his rule: the two small heaters and the Hall air con
+PATROL_EVERY_MIN = 15
+BRIEF_AT = {"morning": ("08:30", "12:00"), "evening": ("17:00", "22:00")}   # ready before he is up (9-10am) and after his nap
+GOLDEN_WEEKDAY, GOLDEN_AT = 6, "04:00"   # Sundays, after the 02:00 weekly Clever test
+TIDY_AT = "03:45"
+TIDY_SAME = 0.96               # two notes this alike in meaning = a near repeat for Claude to look at
+BATTERY_DROP = 10              # points lost in 24 hours = draining fast (things that get charged are skipped)
+BATTERY_SKIP = re.compile(r"pixel|phone|tablet|watch|laptop|power_station|shield|rs90", re.I)   # things that get charged
+DROPOUTS = 3                   # times one of his main devices went offline in 24 hours
+STUCK_HOURS = 24
+WINDOW_MIN = 10                # a window open this long while the heating in that room is on
+HEATER_WATTS = 50
+POWER_OVER = (300, 1.3)        # at least 300 W more than, and 1.3 times, its own highest in the last 7 days
+POWER_DAYS = 3                 # days of readings before a power jump is judged
+REPEAT_HOURS = 24              # the same finding is told at most once a day
+BRIEF_WORDS = re.compile(r"\b(briefing|brief me|what did i miss|catch me up|(morning|evening) (news|update|summary))\b", re.I)
+WEATHER = "weather.home"
+
+
+def put_away():
+    d = load(PUT_AWAY, {})
+    return [p for p in (d.get("patterns") if isinstance(d, dict) else None) or PUT_AWAY_DEFAULT if p]
+
+
+def _room(name):
+    parts = [p.strip() for p in str(name).split(" - ")]
+    return parts[1] if len(parts) >= 3 else ""
+
+
+def _nice(fn):
+    """'Plug 4 My Fan Power - Living Room - Shelly' -> 'Plug 4 My Fan Power (Living Room)': no maker on the end."""
+    parts = [p.strip() for p in str(fn).split(" - ")]
+    return f"{parts[0]} ({parts[1]})" if len(parts) >= 3 else str(fn)
+
+
+def _since_min(x):
+    try:
+        return (datetime.now(UK) - datetime.fromisoformat(x["last_changed"])).total_seconds() / 60
+    except (KeyError, ValueError, TypeError):
+        return 0
+
+
+def patrol():
+    """His Part 5 patrols, every 15 minutes, look only: batteries draining fast, his main devices dropping out often or
+    stuck offline, heating on with a window open, sudden power jumps, automations that stopped quietly."""
+    st = load(PATROL, {})
+    ts, away = time.time(), put_away()
+    told, found = st.setdefault("told", {}), st.setdefault("found", [])
+
+    def tell(key, kind, text):
+        if ts - told.get(key, 0) < REPEAT_HOURS * 3600:
+            return
+        told[key] = ts
+        found.append({"at": stamp(), "key": key, "kind": kind, "text": text})
+
+    states = all_states()
+    by_id = {x["entity_id"]: x for x in states}
+    gone = lambda eid: any(p in eid for p in away)
+    name = lambda x: _nice((x.get("attributes") or {}).get("friendly_name") or x["entity_id"])
+    # 1 batteries draining fast (one reading an hour, 7 days kept; anything that has been charged is skipped)
+    bat = st.setdefault("bat", {})
+    for x in states:
+        a, eid = x.get("attributes") or {}, x["entity_id"]
+        if a.get("device_class") != "battery" or a.get("unit_of_measurement") != "%" or gone(eid) or BATTERY_SKIP.search(eid):
+            continue
+        v = number(x.get("state"))
+        if v is None:
+            continue
+        rows = [r for r in bat.get(eid, []) if ts - r[0] <= 7 * 86400]
+        if not rows or ts - rows[-1][0] >= 3540:
+            rows.append([ts, v])
+        bat[eid] = rows
+        if rows[0][0] > ts - 2 * 86400 or any(b[1] - p[1] >= BATTERY_DROP for p, b in zip(rows, rows[1:])):
+            continue   # under 2 days known, or it gets charged
+        day = [r for r in rows if ts - r[0] <= 86400]
+        if day and day[0][1] - v >= BATTERY_DROP:
+            tell("battery:" + eid, "battery", f"{name(x)} went down from {day[0][1]:g}% to {v:g}% in the last 24 hours, faster than normal")
+    for eid in [k for k in bat if k not in by_id]:
+        bat.pop(eid)
+    # 2 + 3 his main devices: dropping out often, or offline for a day or more
+    prev, drops, off = st.setdefault("prev", {}), st.setdefault("drops", {}), st.setdefault("off", {})
+    for w in load(WATCH, []):
+        eid = w.get("entity_id")
+        if not eid or gone(eid):
+            continue
+        x = by_id.get(eid) or {}
+        now_state = x.get("state", "missing")
+        bad = now_state in ("unavailable", "missing")
+        if bad and prev.get(eid) not in (None, "unavailable", "missing"):
+            drops.setdefault(eid, []).append(ts)
+        drops[eid] = [t for t in drops.get(eid, []) if ts - t <= 86400]
+        if not drops[eid]:
+            drops.pop(eid)
+        if bad:
+            off.setdefault(eid, ts)
+        else:
+            off.pop(eid, None)
+        prev[eid] = now_state
+        nm = w.get("name") or name(x) if x else w.get("name") or eid
+        if len(drops.get(eid, [])) >= DROPOUTS:
+            tell("dropouts:" + eid, "dropouts", f"{nm} dropped out {len(drops[eid])} times in the last 24 hours")
+        if eid in off and ts - off[eid] >= STUCK_HOURS * 3600:
+            tell("stuck:" + eid, "stuck", f"{nm} has been offline for {int((ts - off[eid]) // 3600)} hours")
+    # 4 heating on with a window open in the same room
+    opened = [x for x in states if x["entity_id"].startswith("binary_sensor.") and "window" in x["entity_id"]
+              and "tado" not in x["entity_id"] and (x.get("attributes") or {}).get("device_class") in ("window", "opening")
+              and x.get("state") == "on" and _since_min(x) >= WINDOW_MIN]
+    if opened:
+        heating = [x for x in states if not gone(x["entity_id"]) and (
+            (x["entity_id"].startswith("climate.") and (x.get("attributes") or {}).get("hvac_action") == "heating")
+            or (x["entity_id"].startswith("sensor.") and "heater" in x["entity_id"]
+                and (x.get("attributes") or {}).get("device_class") == "power" and (number(x.get("state")) or 0) > HEATER_WATTS))]
+        for wx in opened:
+            room = _room((wx.get("attributes") or {}).get("friendly_name", "")).lower()
+            for hx in heating:
+                hroom = _room((hx.get("attributes") or {}).get("friendly_name", "")).lower()
+                if room and hroom and (room in hroom or hroom in room):
+                    hn = (hx.get("attributes") or {}).get("friendly_name") or hx["entity_id"]
+                    tell(f"window:{wx['entity_id']}:{hx['entity_id']}", "window",
+                         f"The {_room((wx.get('attributes') or {}).get('friendly_name', ''))} window has been open "
+                         f"{int(_since_min(wx))} minutes while {_nice(hn)} is heating")
+    # 5 sudden power jumps (each reading's highest in each hour, 7 days kept)
+    pw, hour = st.setdefault("pw", {}), int(ts // 3600) * 3600
+    for x in states:
+        a, eid = x.get("attributes") or {}, x["entity_id"]
+        if not eid.startswith("sensor.") or a.get("device_class") != "power" or a.get("unit_of_measurement") != "W" or gone(eid):
+            continue
+        v = number(x.get("state"))
+        if v is None:
+            continue
+        rows = [r for r in pw.get(eid, []) if ts - r[0] <= 7 * 86400]
+        before = [r[1] for r in rows if r[0] < hour]
+        if before and rows[0][0] <= ts - POWER_DAYS * 86400:
+            top = max(before)
+            if v >= top + POWER_OVER[0] and v >= top * POWER_OVER[1]:
+                tell("power:" + eid, "power", f"{name(x)} jumped to {v:g} W, well above its highest in the last 7 days ({top:g} W)")
+        if rows and rows[-1][0] == hour:
+            rows[-1][1] = max(rows[-1][1], v)
+        else:
+            rows.append([hour, v])
+        pw[eid] = rows
+    for eid in [k for k in pw if k not in by_id]:
+        pw.pop(eid)
+    # 6 automations that stopped quietly: switched off, failed to load, or gone
+    autos = st.setdefault("auto", {})
+    now_autos = {x["entity_id"]: x for x in states if x["entity_id"].startswith("automation.")}
+    for eid, x in now_autos.items():
+        was = (autos.get(eid) or [None])[0]
+        if was == "on" and x.get("state") == "off":
+            tell("auto:" + eid, "automation", f"The automation '{name(x)}' was switched off")
+        elif was == "on" and x.get("state") == "unavailable":
+            tell("auto:" + eid, "automation", f"The automation '{name(x)}' stopped loading")
+    for eid, (was, nm) in list(autos.items()):
+        if eid not in now_autos and was == "on" and now_autos:
+            tell("auto:" + eid, "automation", f"The automation '{nm}' is no longer in Home Assistant")
+    if now_autos:
+        st["auto"] = {eid: [x.get("state"), name(x)] for eid, x in now_autos.items()}
+    st["found"] = found[-200:]
+    st["told"] = {k: t for k, t in told.items() if ts - t < 7 * 86400}
+    st["checked"] = stamp()
+    save(PATROL, st)
+    day = [f for f in st["found"] if f["at"] >= (now_uk() - timedelta(hours=24)).isoformat()]
+    set_status(patrol={"checked": st["checked"], "found_24h": len(day), "batteries_known": len(bat), "power_known": len(pw),
+                       "main_devices_offline": len(off)})
+    return day
+
+
+def patrol_facts(since):
+    return [f["text"] for f in load(PATROL, {}).get("found", []) if f["at"] >= since]
+
+
+def _weather_line():
+    x = next((s for s in all_states() if s["entity_id"] == WEATHER), None)
+    if not x or x.get("state") in ("unavailable", "unknown"):
+        return None
+    a = x.get("attributes") or {}
+    words = {"partlycloudy": "partly cloudy", "clear-night": "clear", "lightning-rainy": "stormy with rain",
+             "snowy-rainy": "sleet", "windy-variant": "windy and cloudy"}.get(x["state"], x["state"].replace("-", " "))
+    t = number(a.get("temperature"))
+    return f"Outside: {words}" + (f", {t:g}{a.get('temperature_unit', '°C')}" if t is not None else "")
+
+
+def briefing_facts(kind):
+    now = now_uk()
+    since = (now - timedelta(hours=10 if kind == "morning" else 8)).isoformat()
+    facts, seen = [], set()
+    for r in load(ROUNDUPS, []):
+        if r["at"] >= since:
+            for f in r.get("facts", []):
+                k = re.sub(r"\d+", "#", f)
+                if k not in seen:
+                    seen.add(k)
+                    facts.append(f)
+    for f in patrol_facts(since):
+        k = re.sub(r"\d+", "#", f)
+        if k not in seen:
+            seen.add(k)
+            facts.append(f)
+    facts = facts[:8]
+    low = sorted((number(x.get("state")), _nice((x.get("attributes") or {}).get("friendly_name") or x["entity_id"]))
+                 for x in all_states() if (x.get("attributes") or {}).get("device_class") == "battery"
+                 and (x.get("attributes") or {}).get("unit_of_measurement") == "%" and number(x.get("state")) is not None
+                 and number(x.get("state")) < LOW_BATTERY and not any(p in x["entity_id"] for p in put_away()))
+    if low:
+        facts.append(f"Batteries under {LOW_BATTERY}%: " + ", ".join(f"{n} {v:g}%" for v, n in low[:6]))
+    temps = []
+    for x in all_states():
+        if x["entity_id"].startswith("climate.heating_zone_") and x["entity_id"] != "climate.heating_zone_roaming_tado":
+            t = number((x.get("attributes") or {}).get("current_temperature"))
+            if t is not None:
+                temps.append(f"{_room((x.get('attributes') or {}).get('friendly_name', ''))} {t:g}°C")
+    if temps:
+        facts.append("Room temperatures: " + ", ".join(temps))
+    w = _weather_line()
+    if w:
+        facts.append(w)
+    return facts
+
+
+def make_briefing(kind, place=None):
+    """His Part 5: the morning and evening briefings, made ready before he asks so the answer is instant.
+    Code gathers the facts; the brain only words them, and must keep every number (like the round-ups)."""
+    set_status(learning_now=f"Getting your {kind} briefing ready")
+    facts = briefing_facts(kind)
+    text, by = "\n".join("- " + f for f in facts) or "Nothing new to tell you, pal.", "code"
+    if place and facts:
+        try:
+            said = str(_ask_alf(f"Write Michael's {kind} briefing in plain, friendly UK English (no technical words): one short "
+                                "line for each fact, in the same order, each starting with '- '. Use ONLY these facts, keep "
+                                "every time and number exactly as written, and add nothing:\n" + text + "\n\nBriefing:",
+                                False, False, place[0], place[1], place[2], "", 0.2, limit=500, timeout=240)).strip()
+            if said and _numbers(said) == _numbers("\n".join(facts)):
+                text, by = said[:2500], "brain"
+            else:
+                log("briefing_kept_code", why="the brain changed a number")
+        except Exception as e:
+            log("briefing_failed", error=str(e)[:160])
+    b = load(BRIEFINGS, {})
+    b[kind] = {"at": stamp(), "text": text, "facts": facts, "by": by}
+    save(BRIEFINGS, b)
+    set_status(briefings={k: v["at"] for k, v in b.items()})
+    log("briefing", which=kind, facts=len(facts), by=by)
+    return text
+
+
+def briefing_answer():
+    now = now_uk()
+    kind = "morning" if now.hour < 15 else "evening"
+    b = load(BRIEFINGS, {}).get(kind)
+    if not b or b["at"][:10] != now.date().isoformat():
+        return make_briefing(kind) and f"Here's your {kind} briefing, pal (fresh from the house just now):\n" + load(BRIEFINGS, {})[kind]["text"]
+    return f"Here's your {kind} briefing from {b['at'][11:16]} UK time:\n{b['text']}"
+
+
+def verified_add(offer, state):
+    """His Part 4: a private record of commands that worked (after his yes, and Home Assistant took it). Every 5th
+    kind of sentence is kept apart as the test set, so a change to his examples only goes in if it scores better."""
+    said = str(offer.get("said") or "").strip()
+    if not said:
+        return
+    test = int(hashlib.md5(norm(said).encode()).hexdigest(), 16) % 5 == 0
+    with open(VERIFIED, "a") as f:
+        f.write(json.dumps({"t": stamp(), "said": said[:300], "entity_id": offer["entity_id"], "action": offer.get("words"),
+                            "service": offer.get("service"), "state": state, "slice": "test" if test else "train"},
+                           ensure_ascii=False) + "\n")
+
+
+def verified_rows(slice_=None):
+    out = {}
+    try:
+        with open(VERIFIED) as f:
+            for line in f:
+                r = json.loads(line)
+                if slice_ is None or r.get("slice") == slice_:
+                    out[norm(r["said"])] = r   # the newest of each sentence
+    except (OSError, ValueError):
+        pass
+    return list(out.values())
+
+
+def _shelf_mt():
+    try:
+        return os.path.getmtime(os.path.join(LIBRARY_DIR, "his-requests.json"))
+    except OSError:
+        return 0.0
+
+
+def golden_run(why):
+    """His Part 5: the golden set (and the kept-apart test set of commands that worked) through the real switch picking.
+    Speed and score are kept; a drop below the best score is a warning in the round-up, and Claude rolls the change back."""
+    r = check_examples(golden_only=True)
+    st = load(CHECKS, {"results": {}})
+    gold = [v for v in st["results"].values() if v.get("golden")]
+    secs = [v.get("seconds") or 0 for v in gold]
+    states = {x["entity_id"]: x for x in all_states()}
+    test_ok, test = 0, verified_rows("test")
+    IDLE_STATE["checking"] = True
+    try:
+        for row in test:
+            t0 = time.time()
+            try:
+                ok = check_one({"label": None, "said": row["said"], "entity_id": row["entity_id"], "action": row["action"]}, states)["ok"]
+            except Exception:
+                ok = False
+            secs.append(round(time.time() - t0, 1))
+            test_ok += bool(ok)
+            if not ok:
+                add_miss("test_set", row["said"], expected=f"{row['entity_id']} {row['action']}", why="a command that worked before was missed")
+    finally:
+        IDLE_STATE["checking"] = False
+    passed = (r.get("summary") or {}).get("golden_passed", 0) + test_ok
+    of = (r.get("summary") or {}).get("golden_of", 0) + len(test)
+    score = round(100 * passed / of, 1) if of else None
+    g = load(GOLDEN, {"runs": []})
+    best = g.get("best")
+    drop = score is not None and best is not None and score < best
+    run = {"at": stamp(), "why": why, "golden_passed": (r.get("summary") or {}).get("golden_passed", 0),
+           "golden_of": (r.get("summary") or {}).get("golden_of", 0), "test_passed": test_ok, "test_of": len(test),
+           "score": score, "seconds_each": round(sum(secs) / len(secs), 1) if secs else None, "drop": drop}
+    g["runs"] = (g.get("runs") or [])[-51:] + [run]
+    if score is not None and not drop:
+        g["best"] = max(best or 0, score)
+    g["shelf_mt"], g["last"] = _shelf_mt(), run
+    save(GOLDEN, g)
+    set_status(golden=run)
+    if drop:
+        with LOCK:
+            p = load(PATROL, {})
+            p.setdefault("found", []).append({"at": stamp(), "key": "golden:" + stamp()[:13], "kind": "golden",
+                                              "text": f"Alf's switch-pick test scored {score:g}%, below his best of {best:g}% "
+                                                      f"({why}), so Claude should undo the last change"})
+            save(PATROL, p)
+    log("golden", why=why, score=score, drop=drop)
+    return run
+
+
+def memory_tidy():
+    """His Part 4: near-repeat notes in Alf's long memory, as a list for Claude to look at. Nothing is changed by itself."""
+    try:
+        import numpy
+    except ImportError:
+        log("tidy_failed", error="numpy missing")
+        return
+    notes = [n for n in load(NOTES, []) if n.get("mem_id")]
+    vecs = load(TIDY_VECS, {})
+    vecs = {k: v for k, v in vecs.items() if k in {n["id"] for n in notes}}
+    need = [n for n in notes if n["id"] not in vecs]
+    set_status(learning_now="Looking for near-repeat notes in my memory")
+    for i in range(0, len(need), 32):
+        got = embed([n["text"] for n in need[i:i + 32]])
+        if not got:
+            log("tidy_failed", error="the memory model did not answer")
+            return
+        for n, v in zip(need[i:i + 32], got):
+            vecs[n["id"]] = [round(x, 4) for x in v]
+    save(TIDY_VECS, vecs)
+    ids = [n["id"] for n in notes if n["id"] in vecs]
+    if len(ids) < 2:
+        return
+    m = numpy.array([vecs[i] for i in ids], dtype="float32")
+    m /= numpy.linalg.norm(m, axis=1, keepdims=True) + 1e-9
+    sim = m @ m.T
+    text = {n["id"]: n for n in notes}
+    old = {(p["a"], p["b"]): p for p in load(TIDY, {}).get("pairs", [])}
+    pairs = []
+    for a, b in zip(*numpy.where(numpy.triu(sim, 1) >= TIDY_SAME)):
+        ka, kb = ids[a], ids[b]
+        was = old.get((ka, kb)) or {}
+        pairs.append({"a": ka, "b": kb, "score": round(float(sim[a, b]), 3), "a_text": text[ka]["text"][:300],
+                      "b_text": text[kb]["text"][:300], "a_source": text[ka].get("source"), "b_source": text[kb].get("source"),
+                      "status": was.get("status", "open")})
+    pairs.sort(key=lambda p: -p["score"])
+    save(TIDY, {"made": stamp(), "notes": len(ids), "same_at": TIDY_SAME, "pairs": pairs[:500]})
+    set_status(tidy={"made": stamp(), "open": sum(1 for p in pairs if p["status"] == "open"), "notes": len(ids)})
+    log("tidy", notes=len(ids), pairs=len(pairs))
 
 
 # ---------- Engine numbers (Michael 25 Dec 2026: "as much detail as I can, even CPU/memory") ----------
@@ -2971,6 +3423,17 @@ class Api(BaseHTTPRequestHandler):
             return self.reply(200, load(ROUNDUPS, [])[-24:])
         if path == "/api/misses":
             return self.reply(200, load(MISSES, []))
+        if path == "/api/patrol":   # 0.12.1
+            p = load(PATROL, {})
+            return self.reply(200, {"checked": p.get("checked"), "found": p.get("found", [])[-60:], "put_away": put_away()})
+        if path == "/api/briefings":
+            return self.reply(200, load(BRIEFINGS, {}))
+        if path == "/api/golden":
+            return self.reply(200, load(GOLDEN, {}))
+        if path == "/api/tidy":
+            return self.reply(200, load(TIDY, {}))
+        if path == "/api/verified":
+            return self.reply(200, {"rows": verified_rows()[-200:]})
         if path == "/api/checks":
             return self.reply(200, load(CHECKS, {}))
         if path == "/api/patterns":

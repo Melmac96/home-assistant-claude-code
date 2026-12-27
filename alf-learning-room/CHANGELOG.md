@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.12.1
+- The rest of Michael's parts 4 and 5 (his Q1 B, 27 Dec 2026). Patrols every 15 minutes, code only and look only: batteries draining fast (10 points in 24 hours, charged things skipped), his main devices dropping out 3 times in 24 hours or offline for a day, heating on while a window in that room has been open 10 minutes, power jumps well above a reading's own 7-day highest, automations switched off, failing to load or gone. Put-away things are never reported (put_away.json). Findings go into the round-ups (first) and briefings, at most once a day each; no phone messages.
+- Morning (08:30) and evening (17:00) briefings made ready before he asks; "briefing", "what did I miss" or "catch me up" answers at once.
+- Commands that worked after his yes are kept privately (verified.jsonl); every 5th kind of sentence is a kept-apart test set. The golden set plus the test set run every Sunday 04:00 and whenever Claude changes his examples; a score below the best is a round-up warning so Claude undoes the change.
+- Near-repeat notes in his long memory listed each night at 03:45 for Claude to check (tidy.json); nothing changed by itself.
+- On the laptop the brain now stays loaded for the laptop's own 30 minutes (was cut to 5 by Alf's requests).
+- New shelf name ready for his devices' manuals, people's tips and app buttons ("manuals").
+
 ## 0.12.0
 - Grounded idle jobs instead of self-study (Michael's plan, Q1 B, Q2 B, and his two addenda): a round-up every hour of new Home Assistant errors (from Claude's masked error watch), odd readings, devices that newly stopped answering and Alf's own failed jobs (the big kind overnight 23:00-07:00 UK); code gathers the facts, the brain only words them and must keep every number. Real checks of his 78 checked examples through the real switch picking, checked by code against Home Assistant's own devices and actions (6 every 30 minutes; golden set of 16). Real misses list with the right answer. Look only, time and word limits, 5-minute rest between jobs, one job at a time, never while he chats, during a test, on the mini PC or on battery. House reference sheet after the character sheet. Quick code answers for low batteries and "how's the house". Reading time logged to show prompt-cache hits. Fallback summary hours fixed (looks are every 15 minutes).
 
