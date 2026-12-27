@@ -52,7 +52,7 @@ MEMORY_DIR = os.path.join(DATA, "memory")
 NORMALS = os.path.join(DATA, "normals.json")   # 0.7.0: each reading's normal range for each hour of the day
 UNUSUAL = os.path.join(DATA, "unusual.json")   # 0.7.0: readings outside their normal range, and what Claude said about each
 APPS_DIR = os.path.join(DATA, "apps")   # facts from Michael's own My apps, sent in by Home Assistant every 15 min (his yes 25 Dec 2026)
-VERSION = "0.13.0"
+VERSION = "0.13.1"
 
 AREAS = {
     "day": "You and your day",
@@ -71,7 +71,7 @@ READINGS_KEEP_DAYS = 60
 # Slow, all-day learning (Michael 25 Dec 2026: "let it run constantly but at a slower speed so it's just constantly learning")
 LOOK_EVERY_MIN = 15            # a look round the home every 15 minutes (was every hour)
 STEP_EVERY_MIN = 15            # a small learning step every 15 minutes, day and night (his B, 25 Dec 2026); the big 02:30 review stays
-STEP_EVERY_UP_MIN = 5          # every 5 minutes while he is up (his Q1 B, 27 Dec 2026); still 15 while he sleeps
+STEP_EVERY_UP_MIN = 2          # every 2 minutes while he is up (his Q1 A, 27 Dec 2026, was 5); still 15 while he sleeps; the laptop heat guard keeps it cool
 
 
 def step_gap():
@@ -1584,7 +1584,7 @@ def night_learning():
 
 
 def learning_step():
-    """A small learning step (every 5 minutes while he is up, 15 while he sleeps): one area at a time, last 6 hours, gentle on the processor."""
+    """A small learning step (every 2 minutes while he is up, 15 while he sleeps): one area at a time, last 6 hours, gentle on the processor."""
     s = load(STATUS, {})
     try:
         cpu = float(HA.get_state(SYSTEM_READINGS["processor"]).get("state"))

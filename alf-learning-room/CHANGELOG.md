@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.13.1
+- A learning step every 2 minutes while Michael is up (was 5; still every 15 while he sleeps). His Q1 A, 27 Dec 2026. The laptop's heat guard keeps the processor and graphics card inside their limits.
+
 ## 0.13.0
 - The history sweep (Michael 27 Dec 2026: "give him the full history to look at"). Home Assistant's detailed history only keeps 2 days, but its hourly averages for number readings go back to 1 Sep 2026. Alf now works through ALL of it with a bookmark: week by week from the first week (7 readings per step), then month by month for longer patterns, then each new week and month as it ends.
 - While history is left, 3 learning steps in 4 read the history; the 4th still learns from the last 6 hours (areas take turns on their own count).
