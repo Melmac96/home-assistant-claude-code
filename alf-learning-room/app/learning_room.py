@@ -52,7 +52,7 @@ MEMORY_DIR = os.path.join(DATA, "memory")
 NORMALS = os.path.join(DATA, "normals.json")   # 0.7.0: each reading's normal range for each hour of the day
 UNUSUAL = os.path.join(DATA, "unusual.json")   # 0.7.0: readings outside their normal range, and what Claude said about each
 APPS_DIR = os.path.join(DATA, "apps")   # facts from Michael's own My apps, sent in by Home Assistant every 15 min (his yes 25 Dec 2026)
-VERSION = "0.15.6"
+VERSION = "0.15.7"
 CHAT_LIMIT = 900   # 0.15.6 (his Q3 A, 27 Dec): most words a chat answer may have, so a loop can never run on
 
 AREAS = {
@@ -1321,6 +1321,7 @@ def clean_marks(answer):
     t = re.sub(r"(?m)^\s*#{1,6}\s*", "", t)
     t = re.sub(r"(?m)^(\s*)[*-]\s+", r"\1• ", t)
     t = t.replace("**", "")
+    t = re.sub(r"(?<![\w*])\*(?=\S)([^*\n]{1,60}?)(?<=\S)\*(?![\w*])", r"\1", t)   # 0.15.7: *slanted* words too
     t = re.sub(r"(?i)\breal answer first\b[^:.!?\n]*[:.!]?\s*", "", t)
     return t.strip() or str(answer or "").strip()
 
