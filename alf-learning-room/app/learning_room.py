@@ -52,7 +52,7 @@ MEMORY_DIR = os.path.join(DATA, "memory")
 NORMALS = os.path.join(DATA, "normals.json")   # 0.7.0: each reading's normal range for each hour of the day
 UNUSUAL = os.path.join(DATA, "unusual.json")   # 0.7.0: readings outside their normal range, and what Claude said about each
 APPS_DIR = os.path.join(DATA, "apps")   # facts from Michael's own My apps, sent in by Home Assistant every 15 min (his yes 25 Dec 2026)
-VERSION = "0.15.0"
+VERSION = "0.15.1"
 
 AREAS = {
     "day": "You and your day",
@@ -833,7 +833,7 @@ HOUSE = HouseHistory()
 # ---------- 0.11.0 (Michael 26 Dec 2026): library shelves, any reading, switching only after his yes ----------
 LIBRARY_DIR = os.environ.get("ALF_LIBRARY", "/config/library")   # built by Claude from public downloads (his Q1 B, Q3 B, Q3 C)
 LIBRARY_FLOOR = {"ha-docs": 0.76, "examples": 0.78, "requests": 0.70}   # spare-copy tests 26 Dec 2026: house questions scored up to 0.72, HA questions 0.79-0.87
-CHAT_SHELVES = ("ha-docs", "examples", "uk-days", "his-devices", "manuals")   # the request examples only help the switch check, never the chat
+CHAT_SHELVES = ("ha-docs", "examples", "uk-days", "his-devices", "manuals", "lessons")   # the request examples only help the switch check, never the chat
 LIBRARY_NAMES = {"ha-docs": "Home Assistant's own help pages (general, not his house)",
                  "examples": "Home Assistant examples from other people's setups (general, not his house)",
                  "requests": "Examples of what people say and the Home Assistant action it means (general)",

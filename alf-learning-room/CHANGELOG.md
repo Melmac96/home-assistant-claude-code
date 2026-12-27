@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.15.1
+- Claude's lessons (Michael 27 Dec 2026, his Q2 A + Q3 B): the new 'lessons' library shelf (made-up Home Assistant problems Alf has practised, with Claude's answers) is looked up in chats, like the manuals.
+
 ## 0.15.0
 - The weekly Brain test (Michael 27 Dec 2026, his Q1 A): /api/exam asks one test question through exactly the same prompt as a real chat (memory, readings, house history, library, character), with nothing saved, offered or switched. Only Claude Code can call it. The chat prompt is now built in chat_prompt(), shared by the chat and the test.
 - Status gives the Brain scores (brain.json, scores only) for My Alf's new Brain page.
