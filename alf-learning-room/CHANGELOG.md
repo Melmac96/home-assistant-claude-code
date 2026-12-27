@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.15.3
+- The 'lessons' shelf is in the list of shelves Alf loads (0.15.1 looked it up but never loaded it).
+
 ## 0.15.2
 - The library is re-read (only changed shelves) at most every 5 minutes when Alf looks something up, so each new lesson reaches him within minutes instead of the next night.
 

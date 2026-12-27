@@ -52,7 +52,7 @@ MEMORY_DIR = os.path.join(DATA, "memory")
 NORMALS = os.path.join(DATA, "normals.json")   # 0.7.0: each reading's normal range for each hour of the day
 UNUSUAL = os.path.join(DATA, "unusual.json")   # 0.7.0: readings outside their normal range, and what Claude said about each
 APPS_DIR = os.path.join(DATA, "apps")   # facts from Michael's own My apps, sent in by Home Assistant every 15 min (his yes 25 Dec 2026)
-VERSION = "0.15.2"
+VERSION = "0.15.3"
 
 AREAS = {
     "day": "You and your day",
@@ -841,7 +841,8 @@ LIBRARY_NAMES = {"ha-docs": "Home Assistant's own help pages (general, not his h
                  "uk-days": "UK bank holidays (gov.uk)",
                  "ha-intents": "Home Assistant's own everyday phrases (general)",
                  "his-devices": "Every room and the devices in it, by their names in his Home Assistant",
-                 "manuals": "Makers' manuals, help pages, people's tips and the phone app's buttons for his own devices"}   # 0.12.1 (his Q2 A)
+                 "manuals": "Makers' manuals, help pages, people's tips and the phone app's buttons for his own devices",   # 0.12.1 (his Q2 A)
+                 "lessons": "Claude's practice lessons: made-up Home Assistant problems and what Claude would do (general, not his house)"}   # 0.15.3
 
 
 class Library:
