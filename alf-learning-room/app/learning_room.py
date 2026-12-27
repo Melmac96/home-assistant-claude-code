@@ -52,7 +52,7 @@ MEMORY_DIR = os.path.join(DATA, "memory")
 NORMALS = os.path.join(DATA, "normals.json")   # 0.7.0: each reading's normal range for each hour of the day
 UNUSUAL = os.path.join(DATA, "unusual.json")   # 0.7.0: readings outside their normal range, and what Claude said about each
 APPS_DIR = os.path.join(DATA, "apps")   # facts from Michael's own My apps, sent in by Home Assistant every 15 min (his yes 25 Dec 2026)
-VERSION = "0.12.3"
+VERSION = "0.12.4"
 
 AREAS = {
     "day": "You and your day",
@@ -1081,7 +1081,7 @@ def never_words_in(text):
 
 
 KIND_WORDS = {"fan", "purifier", "filter", "lamp", "light", "heater"}
-PLUG_WORDS = {"plug", "plugs", "socket", "power"}
+PLUG_WORDS = {"plug", "plugs", "socket", "power", "unplug"}   # 0.12.4: "unplug the ..." means the plug
 
 
 def _raw_words(text):
@@ -1177,7 +1177,7 @@ def find_switch(text, candidates, skip_label=None):
             and not ACCESSORY.search((s.get("attributes") or {}).get("friendly_name") or "")
             and not any(w in (s["entity_id"].replace("_", " ") + " " + str((s.get("attributes") or {}).get("friendly_name", ""))).lower()
                         for w in NEVER_WORDS)][:10]
-    if not pick or not re.search(r"\b(turn|switch|put|open|close|start|stop)\b", text, re.I) or text.rstrip().endswith("?") \
+    if not pick or not re.search(r"\b(turn|switch|put|open|close|start|stop|unplug|kill|cut)\b", text, re.I) or text.rstrip().endswith("?") \
             and not re.match(r"\s*(can|could|would|will) you\b", text, re.I):
         return None
     lines = "\n".join(f"{s['entity_id']} '{(s.get('attributes') or {}).get('friendly_name', '')}' = {s.get('state')}" for s in pick)
@@ -1197,7 +1197,7 @@ def find_switch(text, candidates, skip_label=None):
         return None
     eid, action = str(got.get("entity_id") or ""), str(got.get("action") or "none")
     said_on = bool(re.search(r"\b(on|open|start)\b", text, re.I))   # 0.11.0 fix: his own words decide on or off, never the
-    said_off = bool(re.search(r"\b(off|close|stop)\b", text, re.I))  # brain (test 26 Dec: 'turn on the hall fan' -> offered off)
+    said_off = bool(re.search(r"\b(off|close|stop|unplug|kill|cut)\b", text, re.I))  # brain (test 26 Dec: 'turn on the hall fan' -> offered off)
     if said_on != said_off:
         action = "on" if said_on else "off"
     elif action in ("on", "off"):
@@ -2716,6 +2716,8 @@ def variant_checks(place, n=2):
                 log("variants_failed", error=str(e)[:120])
                 continue
             for way in [str(w)[:200] for w in (out or {}).get("ways", [])[:3] if w]:
+                if bool(PLUG_WORDS & _raw_words(way)) != bool(PLUG_WORDS & _raw_words(ex["said"])):
+                    continue   # 0.12.4: a rewording that adds or drops "plug" means a different device (his Q1 A 26 Dec), so it is no test
                 r = check_one({"label": ex["label"], "said": way, "entity_id": ex["entity_id"], "action": ex["action"]}, states)
                 if not r["ok"] and not r.get("stale"):
                     wrong += 1

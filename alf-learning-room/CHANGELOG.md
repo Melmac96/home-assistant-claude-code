@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.4
+- Switch words (27 Dec 2026, from the first busy test): "unplug the ...", "kill the power to ..." and "cut ..." now offer to switch the plug off (before, they offered nothing). A plain "switch off the bedroom air purifier" still means the purifier itself (his rule: the plug only when he says plug).
+- Busy-mode rewording checks skip a rewording that adds or drops the word plug, as that names a different device (it had wrongly counted Alf's right pick as a miss).
+
 ## 0.12.3
 - Gentle learning all day (Michael's Q3 A, 27 Dec 2026): while he is up, the laptop plugged in and not warm, Alf does one short job a minute (3 checked commands, practising a miss, 2 device readings, 1 command in other words; each 3-14 seconds) at the laptop's normal speed, and stops for 5 minutes whenever he chats. Night busy mode is unchanged. The laptop's own heat guard keeps the processor and graphics card under 75% of their top temperature.
 
