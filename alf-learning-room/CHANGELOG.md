@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.13.0
+- The history sweep (Michael 27 Dec 2026: "give him the full history to look at"). Home Assistant's detailed history only keeps 2 days, but its hourly averages for number readings go back to 1 Sep 2026. Alf now works through ALL of it with a bookmark: week by week from the first week (7 readings per step), then month by month for longer patterns, then each new week and month as it ends.
+- While history is left, 3 learning steps in 4 read the history; the 4th still learns from the last 6 hours (areas take turns on their own count).
+- Code works out each day's low, high, average and the usual time of day; the brain only writes patterns. Faults Claude wrote down from that time, and his own device notes (2 matching words, same room), come along to explain odd readings.
+- A note from the history waits until it shows up in 2 different weeks (or months) before it reaches Michael's list. The bookmark only moves on after the brain answered.
+- Status: history_sweep (done, left, from, now). Spare-copy test: one step 24 seconds on the laptop.
+
 ## 0.12.5
 - A small learning step every 5 minutes while Michael is up (still every 15 while he sleeps). His Q1 B, 27 Dec 2026.
 

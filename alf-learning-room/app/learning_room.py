@@ -52,7 +52,7 @@ MEMORY_DIR = os.path.join(DATA, "memory")
 NORMALS = os.path.join(DATA, "normals.json")   # 0.7.0: each reading's normal range for each hour of the day
 UNUSUAL = os.path.join(DATA, "unusual.json")   # 0.7.0: readings outside their normal range, and what Claude said about each
 APPS_DIR = os.path.join(DATA, "apps")   # facts from Michael's own My apps, sent in by Home Assistant every 15 min (his yes 25 Dec 2026)
-VERSION = "0.12.5"
+VERSION = "0.13.0"
 
 AREAS = {
     "day": "You and your day",
@@ -214,7 +214,7 @@ class ReadOnlyHA:
         with urllib.request.urlopen(req, timeout=20) as r:
             return json.load(r)
 
-    def get_hourly(self, entity_ids, days):
+    def get_hourly(self, entity_ids, days, start=None, end=None, period="hour"):
         """Read Home Assistant's own hourly averages (min, max, mean) for number readings. One websocket question,
         recorder/statistics_during_period only: it reads, it never writes."""
         import base64, struct
@@ -271,9 +271,12 @@ class ReadOnlyHA:
             send({"type": "auth", "access_token": env("SUPERVISOR_TOKEN")})
             if recv().get("type") != "auth_ok":
                 raise OSError("websocket sign-in refused")
-            start = (datetime.now(UK) - timedelta(days=days)).isoformat(timespec="seconds")
-            send({"id": 1, "type": "recorder/statistics_during_period", "start_time": start, "statistic_ids": ids,
-                  "period": "hour", "types": ["mean", "min", "max"]})
+            ask = {"id": 1, "type": "recorder/statistics_during_period", "statistic_ids": ids, "period": period,
+                   "start_time": (start or datetime.now(UK) - timedelta(days=days)).isoformat(timespec="seconds"),
+                   "types": ["mean", "min", "max"]}
+            if end:   # 0.13.0: a set stretch of the full history (the history sweep)
+                ask["end_time"] = end.isoformat(timespec="seconds")
+            send(ask)
             while True:
                 r = recv()
                 if r.get("id") == 1 and r.get("type") == "result":
@@ -1595,12 +1598,22 @@ def learning_step():
         log("step_waited", cpu=cpu, chatting=bool(chatting))
         return {"ok": True, "waited": why}
     open_focus = [a for a in FOCUS_ORDER if a not in locked_areas()]
-    focus = open_focus[int(s.get("step_count", 0)) % len(open_focus)] if open_focus else None
+    turn = int(s.get("focus_count", s.get("step_count", 0)))   # 0.13.0: its own count, so history steps don't skip areas
+    focus = open_focus[turn % len(open_focus)] if open_focus else None
     if s.get("app_focus") in open_focus:      # an app just changed: look at that first (his ask, 25 Dec 2026)
         focus = s["app_focus"]
         set_status(app_focus=None)
-    else:
-        set_status(step_count=int(s.get("step_count", 0)) + 1)
+        return learn("step", focus)
+    n = int(s.get("step_count", 0))
+    set_status(step_count=n + 1)
+    if n % SWEEP_EVERY != SWEEP_EVERY - 1:    # 0.13.0 the history sweep (his E then A, 27 Dec 2026)
+        unit = history_unit()
+        if unit:
+            out = learn("step", unit["area"], history=unit)
+            if out.get("ok"):
+                sweep_advance()
+            return out
+    set_status(focus_count=turn + 1)
     return learn("step", focus)
 
 
@@ -1608,9 +1621,276 @@ def _next_step():
     return (now_uk() + timedelta(minutes=step_gap())).isoformat(timespec="seconds")
 
 
-def learn(kind="night", focus=None):
+# ---------- 0.13.0 The history sweep (Michael 27 Dec 2026, his E then A: "give him the full history to look at") ----------
+# Home Assistant's detailed history only keeps 2 days, but its hourly averages for number readings go back months (from
+# 8 Sep 2026). Alf works through ALL of it, a piece at a time, with a bookmark: first week by week from the very first
+# week, a few readings per step; then month by month for the longer patterns; then each new week and month as it ends.
+# Code works out the numbers (lowest, highest, average, the usual time of day); the brain only writes down patterns.
+# Past faults Claude wrote down from that time and his own device notes come along to explain odd readings.
+# A note from the history is only brought to Michael once it shows up in 2 DIFFERENT weeks (or months).
+SWEEP = os.path.join(DATA, "sweep.json")
+SWEEP_CHUNK = 7               # readings in one step (keeps a step inside the brain's reading space)
+SWEEP_MAX_CHARS = 4500        # the readings; leaves room for past faults and device notes
+SWEEP_EVERY = 4               # while history is left: 3 steps in 4 read the history, the 4th still learns the last 6 hours
+SWEEP_FIXES, SWEEP_PAGES = 4, 3
+SWEEP_PLAIN_WORDS = {"plug", "power", "sensor", "temperature", "humidity", "room", "living", "kitchen", "bedroom", "toilet",
+                     "hall", "the", "battery", "level", "and", "outside", "energy", "use", "left", "right", "main", "small",
+                     "utility", "cupboard", "window", "front", "back", "drive", "end", "door", "flat", "today", "yesterday"}
+DATE_FULL = re.compile(r"\b(\d{1,2}) (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]* (20\d\d)\b")
+
+
+def _monday(d):
+    d = d.astimezone(UK)
+    return datetime(d.year, d.month, d.day, tzinfo=UK) - timedelta(days=d.weekday())
+
+
+def _month_after(d):
+    return datetime(d.year + (d.month == 12), d.month % 12 + 1, 1, tzinfo=UK)
+
+
+def sweep_chunks():
+    """The number readings that have hourly averages, grouped by area and name, SWEEP_CHUNK at a time."""
+    ladder = [i for i in load(LADDER, []) if i["area"] not in locked_areas() and i.get("value", "state") == "state"]
+    ids = sorted({i["entity_id"] for i in ladder})
+    stats = HA.get_hourly(ids, 0, start=datetime(2020, 1, 1, tzinfo=UK), period="month")
+    have = {k for k, v in stats.items() if v}
+    first = min((v[0]["start"] for v in stats.values() if v), default=None)
+    items, seen = [], set()
+    for i in sorted(ladder, key=lambda i: (i["area"], i["name"])):
+        if i["entity_id"] in have and i["entity_id"] not in seen:
+            seen.add(i["entity_id"])
+            items.append({"entity_id": i["entity_id"], "name": i["name"], "area": i["area"], "unit": i.get("unit", "")})
+    chunks = [items[n:n + SWEEP_CHUNK] for n in range(0, len(items), SWEEP_CHUNK)]
+    return chunks, (datetime.fromtimestamp(first / 1000, UK) if first else None)
+
+
+def sweep_state():
+    sw = load(SWEEP, {})
+    if not sw.get("week"):
+        chunks, first = sweep_chunks()
+        if not first or not chunks:
+            return None
+        sw = {"started": stamp(), "first": first.date().isoformat(), "week": _monday(first).isoformat(),
+              "month": datetime(first.year, first.month, 1, tzinfo=UK).isoformat(), "chunk": 0, "chunks": chunks,
+              "done": 0, "caught_up": None}
+        save(SWEEP, sw)
+    return sw
+
+
+def sweep_next(sw):
+    """('week' or 'month', start, end) of the next stretch to read, or None when Alf is up to date."""
+    now = now_uk()
+    wk = datetime.fromisoformat(sw["week"])
+    if wk + timedelta(days=7) <= now:
+        return "week", wk, wk + timedelta(days=7)
+    mo = datetime.fromisoformat(sw["month"])
+    if _month_after(mo) <= now:
+        return "month", mo, _month_after(mo)
+    return None
+
+
+def sweep_total(sw):
+    """Steps still to go before Alf is up to date (for the status line)."""
+    now, per = now_uk(), max(1, len(sw.get("chunks") or []))
+    weeks = max(0, int((now - datetime.fromisoformat(sw["week"])).days // 7))
+    months, mo = 0, datetime.fromisoformat(sw["month"])
+    while _month_after(mo) <= now:
+        months, mo = months + 1, _month_after(mo)
+    return max(0, (weeks + months) * per - int(sw.get("chunk", 0)))
+
+
+def _hour_word(h):
+    return f"{h:02d}:00"
+
+
+def sweep_week_lines(chunk, start, end):
+    stats = HA.get_hourly([i["entity_id"] for i in chunk], 0, start=start, end=end)
+    lines = []
+    for i in chunk:
+        rows = [r for r in stats.get(i["entity_id"], []) if number(r.get("mean")) is not None]
+        if len(rows) < 24:
+            continue
+        unit, days, by_hour = i.get("unit", ""), {}, {}
+        for r in rows:
+            t = datetime.fromtimestamp(r["start"] / 1000, UK)
+            days.setdefault(t.date(), []).append((t, number(r.get("min")), number(r.get("max")), number(r["mean"])))
+            by_hour.setdefault(t.hour, []).append(number(r["mean"]))
+        parts, flat = [], set()
+        for d, rs in sorted(days.items()):
+            lo = min(rs, key=lambda x: x[1] if x[1] is not None else x[3])
+            hi = max(rs, key=lambda x: x[2] if x[2] is not None else x[3])
+            lov, hiv = (lo[1] if lo[1] is not None else lo[3]), (hi[2] if hi[2] is not None else hi[3])
+            avg = sum(x[3] for x in rs) / len(rs)
+            if nice(lov, unit) == nice(hiv, unit):     # it did not move all day: say so in a few words
+                flat.add(nice(lov, unit))
+                parts.append(f"{d:%a %-d %b} stayed at {nice(lov, unit)}")
+            else:
+                parts.append(f"{d:%a %-d %b} low {nice(lov, unit)} about {lo[0]:%H}:00, high {nice(hiv, unit)} about "
+                             f"{hi[0]:%H}:00, average {nice(avg, unit)}")
+        if len(flat) == 1 and len(parts) == len(days) and all("stayed at" in x for x in parts):
+            lines.append(f"{i['name']}: stayed at {flat.pop()} all week ({len(days)} days with readings).")
+            continue
+        shape = {h: sum(v) / len(v) for h, v in by_hour.items() if v}
+        usual = ""
+        if len(shape) >= 18 and max(shape.values()) != min(shape.values()):
+            usual = (f" Across the week it was usually lowest about {_hour_word(min(shape, key=shape.get))} and highest "
+                     f"about {_hour_word(max(shape, key=shape.get))}.")
+        lines.append(f"{i['name']}: " + "; ".join(parts) + "." + usual)
+    return lines
+
+
+def sweep_month_lines(chunk, start, end):
+    prev = datetime(start.year - (start.month == 1), (start.month - 2) % 12 + 1, 1, tzinfo=UK)
+    stats = HA.get_hourly([i["entity_id"] for i in chunk], 0, start=prev, end=end, period="day")
+    lines = []
+    for i in chunk:
+        unit, this, before = i.get("unit", ""), [], []
+        for r in stats.get(i["entity_id"], []):
+            if number(r.get("mean")) is None:
+                continue
+            t = datetime.fromtimestamp(r["start"] / 1000, UK)
+            (this if t >= start else before).append((t, number(r.get("min")), number(r.get("max")), number(r["mean"])))
+        if len(this) < 7:
+            continue
+        lo = min(this, key=lambda x: x[1] if x[1] is not None else x[3])
+        hi = max(this, key=lambda x: x[2] if x[2] is not None else x[3])
+        avg = sum(x[3] for x in this) / len(this)
+        weeks = {}
+        for t, _, _, m in this:
+            weeks.setdefault(_monday(t).date(), []).append(m)
+        wk = ", ".join(f"week of {d:%-d %b} {nice(sum(v) / len(v), unit)}" for d, v in sorted(weeks.items()))
+        line = (f"{i['name']} in {start:%B %Y}: lowest {nice(lo[1] if lo[1] is not None else lo[3], unit)} on {lo[0]:%a %-d %b}, "
+                f"highest {nice(hi[2] if hi[2] is not None else hi[3], unit)} on {hi[0]:%a %-d %b}, average {nice(avg, unit)}; "
+                f"weekly averages: {wk}.")
+        if len(before) >= 7:
+            line += f" The month before ({prev:%B}) averaged {nice(sum(x[3] for x in before) / len(before), unit)}."
+        lines.append(line)
+    return lines
+
+
+def sweep_fixes(chunk, start, end):
+    """Past faults and fixes Claude wrote down with a date inside this stretch (closest to these readings first)."""
+    words = set()
+    for i in chunk:
+        words |= set(words_of(i["name"]))
+    found = []
+    for e in HOUSE.items:
+        text = (e.get("title", "") + " " + e.get("text", ""))
+        for d, m, y in DATE_FULL.findall(text):
+            try:
+                when = datetime(int(y), MONTHS.index(m.lower()) + 1, int(d), tzinfo=UK)
+            except ValueError:
+                continue
+            if start <= when < end:
+                found.append((-len(words & set(words_of(text))), e))
+                break
+    found.sort(key=lambda x: x[0])
+    return [f"- {e.get('title', '')}: {e['text'][:260]}" for _, e in found[:SWEEP_FIXES]]
+
+
+def sweep_pages(chunk):
+    """His own device entries (Claude's device notes, in the house history) for these readings: same room and 2 shared
+    real words in the name. Exact, his own devices; the makers' manuals are left out here because a name like
+    'Bedroom dehumidifier plug' cannot tell which model it is (spare-copy test 27 Dec 2026 matched the wrong one)."""
+    rooms = ("living room", "kitchen", "hall", "bedroom", "toilet", "outside", "utility")
+    out, seen = [], set()
+    for i in chunk:
+        name = i["name"].lower()
+        room = next((r for r in rooms if r in name), None)
+        own = set(words_of(name)) - SWEEP_PLAIN_WORDS
+        for e in HOUSE.items:
+            if e.get("kind") != "device" or e["id"] in seen or len(own & set(words_of(e.get("title", "")))) < 2:   # 1 word matched wrong ones in tests
+                continue
+            if room and room not in (str(e.get("room", "")) + " " + e.get("title", "")).lower():
+                continue
+            seen.add(e["id"])
+            out.append(f"- {e.get('title', '')}: {e['text'][:260]}")
+            break
+    return out[:SWEEP_PAGES]
+
+
+def history_unit():
+    """The next piece of the full history for a learning step, or None when Alf is up to date."""
+    try:
+        sw = sweep_state()
+    except Exception as e:
+        log("sweep_failed", error=str(e)[:200])
+        return None
+    if not sw:
+        return None
+    for _ in range(40):                       # skip pieces with no readings (a device added later) without a brain call
+        nxt = sweep_next(sw)
+        if not nxt:
+            if not sw.get("caught_up"):
+                sw["caught_up"] = stamp()
+                save(SWEEP, sw)
+                log("sweep_caught_up", done=sw.get("done", 0))
+            set_status(history_sweep={"done": sw.get("done", 0), "left": 0, "caught_up": sw["caught_up"],
+                                      "from": sw.get("first"), "now": "Up to date: reads each new week and month as it ends"})
+            return None
+        kind, start, end = nxt
+        if int(sw.get("chunk", 0)) == 0:        # a new stretch: pick up readings added since
+            try:
+                sw["chunks"] = sweep_chunks()[0] or sw["chunks"]
+            except Exception as e:
+                log("sweep_failed", error=str(e)[:200])
+        chunks = sw["chunks"]
+        k = int(sw.get("chunk", 0)) % max(1, len(chunks))
+        chunk = chunks[k]
+        try:
+            lines = (sweep_week_lines if kind == "week" else sweep_month_lines)(chunk, start, end)
+        except Exception as e:
+            log("sweep_failed", error=str(e)[:200])
+            return None
+        span = (f"week of {start:%a %-d %b %Y}" if kind == "week" else f"{start:%B %Y}")
+        label = f"{span}, part {k + 1} of {len(chunks)}"
+        if lines:
+            area = max({i["area"] for i in chunk}, key=lambda a: sum(1 for i in chunk if i["area"] == a))
+            extra = ""
+            fixes = sweep_fixes(chunk, start, end)
+            if fixes:
+                extra += "Faults and fixes Claude wrote down from that time (they may explain odd readings):\n" + "\n".join(fixes) + "\n\n"
+            try:
+                pages = sweep_pages(chunk)
+            except Exception:
+                pages = []
+            if pages:
+                extra += "What Claude's notes say about these devices:\n" + "\n".join(pages) + "\n\n"
+            header = ((f"Facts worked out by code from Home Assistant's hourly averages for the {span} (UK time). A time means "
+                       "'during that hour'; a low or high is the lowest or highest reading in that hour. Use the numbers as they "
+                       "are. Look for what happens again and again across the days of this week:\n") if kind == "week" else
+                      (f"Facts worked out by code from Home Assistant's daily averages for {span} (UK time). Use the numbers as "
+                       "they are. Look for longer patterns: how this month differs from the month before and from week to week:\n"))
+            set_status(history_sweep={"done": sw.get("done", 0), "left": sweep_total(sw), "caught_up": None,
+                                      "from": sw.get("first"), "now": f"Reading the {label}"})
+            return {"lines": lines, "header": header, "extra": extra, "key": f"{kind}-{start.date().isoformat()}",
+                    "label": label, "area": area, "kind": kind}
+        sweep_advance(sw)
+    return None
+
+
+def sweep_advance(sw=None):
+    """Moves the bookmark on by one piece (only after the brain answered, so a failed step is tried again)."""
+    with LOCK:
+        sw = sw or load(SWEEP, {})
+        nxt = sweep_next(sw)
+        if not nxt:
+            return
+        kind, start, end = nxt
+        sw["chunk"] = int(sw.get("chunk", 0)) + 1
+        sw["done"] = int(sw.get("done", 0)) + 1
+        if sw["chunk"] >= len(sw.get("chunks") or []):
+            sw["chunk"] = 0
+            sw["week" if kind == "week" else "month"] = end.isoformat()
+        save(SWEEP, sw)
+
+
+def learn(kind="night", focus=None, history=None):
+    """history (0.13.0, the history sweep): {"lines", "header", "extra", "key", "label"} from history_step(): a stretch of
+    the full history instead of the last 6 hours; key = the week it covers, so 'seen on 2 different days' means 2 weeks."""
     step = kind == "step"
-    set_status(learning_now=(f"Learning a little about {AREAS[focus].lower()}" if step and focus
+    set_status(learning_now=(f"Reading the house history: {history['label']}" if history else
+                             f"Learning a little about {AREAS[focus].lower()}" if step and focus
                              else "Thinking about today and writing notes"))
     started = time.time()
     locked = locked_areas()
@@ -1630,12 +1910,15 @@ def learn(kind="night", focus=None):
     wrong = [with_why(n) for n in wrong_all if not (step and focus) or n["area"] == focus][-25:]
     wrong += [with_why(n) for n in wrong_all[-10:] if with_why(n) not in wrong]
     more = extra_rules()
-    facts = count_patterns(6 if step else 24, focus if step else None)   # a small step only reads its own area
-    summary = [f["text"] for f in facts] or day_summary(focus if step else None)
-    if len("\n".join(summary)) > SUMMARY_MAX_CHARS:   # too many to read at once: start somewhere new each time
+    if history:
+        facts, summary, cap = history["lines"], list(history["lines"]), SWEEP_MAX_CHARS
+    else:
+        facts = count_patterns(6 if step else 24, focus if step else None)   # a small step only reads its own area
+        summary, cap = [f["text"] for f in facts] or day_summary(focus if step else None), SUMMARY_MAX_CHARS
+    if len("\n".join(summary)) > cap and not history:   # too many to read at once: start somewhere new each time
         k = random.randrange(len(summary))
         summary = summary[k:] + summary[:k]
-    while len("\n".join(summary)) > SUMMARY_MAX_CHARS and len(summary) > 1:
+    while len("\n".join(summary)) > cap and len(summary) > 1:
         summary.pop()
     hours = len({r["t"][:13] for r in readings_since(24)})
     if not step and not facts and hours < 6:  # too little to learn from yet (e.g. the first day)
@@ -1646,7 +1929,7 @@ def learn(kind="night", focus=None):
     room = MAX_WAITING_QUESTIONS - len(waiting)
     max_notes, max_q = (STEP_NOTES, STEP_QUESTIONS) if step else (5, 5)
     can_see = {i["area"] for i in load(LADDER, [])}
-    blind = step and focus and focus not in can_see   # no readings for this area yet: only ask him, never invent a note
+    blind = step and focus and focus not in can_see and not history   # no readings for this area yet: only ask him, never invent a note
     if blind:
         max_notes, summary = 0, []
     hours_back = 6 if step else 24
@@ -1658,9 +1941,11 @@ def learn(kind="night", focus=None):
         "question built on them:\n" + ("\n".join("- " + t for t in wrong) or "- none") + "\n\n"
         "Notes you wrote that Michael has not checked yet:\n" + ("\n".join("- " + t for t in unsure) or "- none") + "\n\n"
         "Questions already waiting for Michael:\n" + ("\n".join("- " + q["text"] for q in waiting[-30:]) or "- none") + "\n\n"
-        f"Facts worked out by code from his home's own history, last {hours_back} hours, UK time. These times are EXACT: use them "
-        f"as they are. 'already ... at the start' means it was like that before the {hours_back} hours began, NOT that it changed then:\n"
+        + (history["header"] if history else
+           f"Facts worked out by code from his home's own history, last {hours_back} hours, UK time. These times are EXACT: use them "
+           f"as they are. 'already ... at the start' means it was like that before the {hours_back} hours began, NOT that it changed then:\n")
         + ("\n".join("- " + t for t in summary) or "- none yet") + "\n\n"
+        + ((history.get("extra") or "") if history else "") +
         f"Task: write up to {max_notes} NEW notes you can learn from these readings (patterns, not single numbers), and up to "
         f"{min(max_q, max(room, 0))} NEW short questions for Michael that would help you know him and his home better. "
         + (f"This time think only about the area '{focus}' ({AREAS[focus]}). " if step and focus else "")
@@ -1692,7 +1977,7 @@ def learn(kind="night", focus=None):
         log(kind + "_failed", error=str(e)[:200])
         return {"ok": False, "error": str(e)[:200]}
     seen = {norm(n["text"]) for n in notes} | {norm(q["text"]) for q in questions}
-    today = now_uk().date().isoformat()
+    today = history["key"] if history else now_uk().date().isoformat()
     held = [h for h in load(HELD, []) if now_uk() - datetime.fromisoformat(h["created"]) < timedelta(days=HELD_KEEP_DAYS)]
     cands = [(str(i.get("area", "")), str(i.get("text", "")).strip()) for i in (answer.get("notes") or [])[:max_notes]]
     cands = [(a, t) for a, t in cands if a in open_areas and 8 <= len(t) <= 300 and not too_alike(t, seen)]
@@ -1714,7 +1999,7 @@ def learn(kind="night", focus=None):
         match = None
         if v is not None:
             for h, hvec in zip(held, hv):
-                if h["created"][:10] != today and likeness(v, hvec) >= SAME_NOTE:
+                if h.get("seen", h["created"][:10]) != today and likeness(v, hvec) >= SAME_NOTE:
                     match = h
                     break
         if match:                  # seen on 2 different days: now he may check it (the earlier wording, first seen)
@@ -1722,10 +2007,11 @@ def learn(kind="night", focus=None):
             held.remove(match)
             seen.add(norm(match["text"]))
             added_notes += 1
-        elif v is not None and any(h["created"][:10] == today and likeness(v, hvec) >= SAME_NOTE for h, hvec in zip(held, hv)):
+        elif v is not None and any(h.get("seen", h["created"][:10]) == today and likeness(v, hvec) >= SAME_NOTE
+                                   for h, hvec in zip(held, hv)):
             dropped += 1           # already held from earlier today
         else:
-            held.append({"area": area, "text": text, "created": stamp()})
+            held.append({"area": area, "text": text, "created": stamp(), "seen": today})
             if v is not None:
                 hv.append(v)
             seen.add(norm(text))
@@ -1758,8 +2044,9 @@ def learn(kind="night", focus=None):
     log("note_filter", kept_back=kept_back, dropped=dropped, held=len(held))
     if step:
         set_status(last_step=stamp(), next_step=_next_step(), learning_now="Resting until the next step",
-                   last_step_result=result + (f" ({AREAS[focus]})" if focus else ""))
-        log("learning_step", focus=focus, notes=added_notes, questions=added_questions, seconds=secs)
+                   last_step_result=result + (f" (history: {history['label']})" if history else f" ({AREAS[focus]})" if focus else ""))
+        log("learning_step", focus=focus, notes=added_notes, questions=added_questions, seconds=secs,
+            **({"history": history["label"]} if history else {}))
         return {"ok": True, "notes": added_notes, "questions": added_questions, "seconds": secs}
     set_status(last_night=stamp(), learning_now="Resting until the next look", last_night_result=result)
     log("night_learning", notes=added_notes, questions=added_questions, seconds=secs)
