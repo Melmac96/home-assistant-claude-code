@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.2
+- The five parts still missing from Michael's lists, all at once (his Q1 D): camera events in the round-ups (how often each camera saw movement or a person); rule ideas from his records each night (counted facts only, every number checked, kept for Claude, never added by themselves); Alf goes back to the last good set of his examples by himself when Claude's change scores worse, then re-tests; a fast setting (one or two facts are written by code at once, short time limits for small wording jobs; the thinking window stays 8192 so the brain is never reloaded); Bluetooth facts on the house reference sheet (v2).
+- Busy while he is asleep (his Q2 D): when Sleep as Android says he is asleep (night or nap), the laptop is plugged in and not hot, Alf works back to back with a 15-second rest: more of his checked commands, his commands in other words (must still pick the same device), checks that he reads real devices right, practising misses, learning steps and the nightly rule ideas. Still look only, one job at a time; rests 5 minutes if a laptop part gets near its limit. Day pace is unchanged.
+
 ## 0.12.1
 - The rest of Michael's parts 4 and 5 (his Q1 B, 27 Dec 2026). Patrols every 15 minutes, code only and look only: batteries draining fast (10 points in 24 hours, charged things skipped), his main devices dropping out 3 times in 24 hours or offline for a day, heating on while a window in that room has been open 10 minutes, power jumps well above a reading's own 7-day highest, automations switched off, failing to load or gone. Put-away things are never reported (put_away.json). Findings go into the round-ups (first) and briefings, at most once a day each; no phone messages.
 - Morning (08:30) and evening (17:00) briefings made ready before he asks; "briefing", "what did I miss" or "catch me up" answers at once.

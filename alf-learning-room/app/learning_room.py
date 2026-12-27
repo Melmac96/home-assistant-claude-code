@@ -52,7 +52,7 @@ MEMORY_DIR = os.path.join(DATA, "memory")
 NORMALS = os.path.join(DATA, "normals.json")   # 0.7.0: each reading's normal range for each hour of the day
 UNUSUAL = os.path.join(DATA, "unusual.json")   # 0.7.0: readings outside their normal range, and what Claude said about each
 APPS_DIR = os.path.join(DATA, "apps")   # facts from Michael's own My apps, sent in by Home Assistant every 15 min (his yes 25 Dec 2026)
-VERSION = "0.12.1"
+VERSION = "0.12.2"
 
 AREAS = {
     "day": "You and your day",
@@ -839,6 +839,7 @@ class Library:
 
     def __init__(self):
         self.shelves, self._lock = {}, threading.Lock()
+        self.hold = {}   # 0.12.2: shelf name -> the changed files' times that scored worse; the .prev copy is used instead
 
     def refresh(self):
         if not self._lock.acquire(blocking=False):
@@ -851,6 +852,9 @@ class Library:
                 except OSError:
                     self.shelves.pop(name, None)
                     continue
+                if self.hold.get(name) == mt[0] and os.path.exists(js[:-5] + ".prev.json") and os.path.exists(vec[:-4] + ".prev.f16"):
+                    js, vec = js[:-5] + ".prev.json", vec[:-4] + ".prev.f16"
+                    mt = (os.path.getmtime(js), os.path.getmtime(vec), "prev")
                 if self.shelves.get(name, {}).get("mt") == mt:
                     continue
                 with open(js, encoding="utf-8") as f:
@@ -1839,6 +1843,7 @@ def roundup_facts(hours):
     for u in load(UNUSUAL, []):
         if u.get("kind") != "history" and u["status"] in ("open", "over") and (u.get("last_seen") or u["started"]) >= since:
             facts.append(u.get("words") or unusual_words(u))
+    facts += camera_facts(now_uk() - timedelta(hours=hours))   # 0.12.2: camera events
     facts[:0] = patrol_facts(since)   # 0.12.1 (first, so the line limit never drops them): what the patrols found (batteries, dropouts, windows, power, automations)
     # only devices that NEWLY dropped out: things put away for months stay offline and are never reported (his rule)
     s = load(STATUS, {})
@@ -1884,14 +1889,15 @@ def roundup(place=None):
         text = f"All quiet in the last {hours} hour{'s' if hours != 1 else ''}: no new errors, nothing odd in the readings."
     else:
         text = "\n".join("- " + f for f in facts[:cfg["lines"]])
-        if place:
+        if place and len(facts) > FAST_FACTS:   # 0.12.2 fast setting: one or two facts are written by code at once
             try:
                 said = str(_ask_alf("Write a short round-up for Michael in plain, friendly UK English (no technical words), "
                                     "one short line for each fact, in the same order, each starting with '- '. Use ONLY these "
                                     "facts, keep every time and number exactly as written, and add nothing:\n"
                                     + "\n".join("- " + f for f in facts[:cfg["lines"]])
                                     + "\n\nRound-up:", False, False, place[0], place[1], place[2], "", 0.2,
-                                    limit=cfg["tokens"], timeout=cfg["seconds"])).strip()
+                                    limit=cfg["tokens"],
+                                    timeout=PROFILES["heavy" if big else "fast"]["timeout"])).strip()
                 kept = "\n".join(facts[:cfg["lines"]])
                 if said and _numbers(said) == _numbers(kept):   # nothing added and nothing left out
                     text, by = said[:2000], "brain"
@@ -2047,15 +2053,19 @@ def _idle_turn():
         return 300
     s, now = load(STATUS, {}), now_uk()
     _code_jobs(s, now)
-    if time.time() - IDLE_STATE["last_job"] < IDLE_GAP:
-        return 30
+    sleeping = asleep()   # 0.12.2 (his Q2 D): Sleep as Android on = go large
+    if not sleeping and BUSY_STATE["since"]:
+        BUSY_STATE["since"] = None
+        laptop_power("normal")   # he is up: quiet at once
+    if time.time() - IDLE_STATE["last_job"] < (BUSY_GAP if sleeping else IDLE_GAP):
+        return 10 if sleeping else 30
     s = load(STATUS, {})
     due = [j for j in [_brain_due(s, now)] if j]
     for job in ("roundup", "checks"):
         last = s.get("last_" + job)
         if not last or now - datetime.fromisoformat(last) >= timedelta(minutes=IDLE[job]["every_min"]):
             due.append(job)
-    if not due:
+    if not due and not sleeping:
         return 60   # nothing waiting: no brain work at all, the laptop's brain unloads by itself
     chat = load(CHAT, [])
     if time.time() - IDLE_STATE["chat_at"] < 300 or (chat and now - datetime.fromisoformat(chat[-1]["t"]) < timedelta(minutes=5)):
@@ -2069,6 +2079,23 @@ def _idle_turn():
         return 120
     on_battery = laptop and (lap.get("power") or {}).get("plugged_in") is False   # his laptop addendum: no brain jobs on battery
     _card_check(lap)
+    hot = bool(lap.get("hot_since"))   # a part within 10°C of its own limit (the laptop's watch): rest, whatever the mode
+    if sleeping and laptop and not on_battery and not hot and not due:
+        if (s.get("last_rule_ideas") or "")[:10] != now.date().isoformat() and now.hour < 9:
+            set_status(last_rule_ideas=stamp(), idle_paused=None)
+            _brain_secs(rule_ideas, place)
+        else:
+            set_status(idle_paused=None)
+            busy_turn(place)
+        IDLE_STATE["last_job"] = time.time()
+        return 5
+    if sleeping and hot:
+        set_status(idle_paused="the laptop is hot, resting 5 minutes")
+        IDLE_STATE["last_job"] = time.time()
+        return 300
+    if not due:
+        set_status(idle_paused="busy mode waits for the laptop" + (" to be plugged in" if on_battery else ""))
+        return 60
     job = due[0]
     if job.startswith("golden") and (not laptop or on_battery):
         set_status(idle_paused="the golden set waits for the laptop" + (" to be plugged in" if on_battery else ""))
@@ -2360,7 +2387,7 @@ def make_briefing(kind, place=None):
     set_status(learning_now=f"Getting your {kind} briefing ready")
     facts = briefing_facts(kind)
     text, by = "\n".join("- " + f for f in facts) or "Nothing new to tell you, pal.", "code"
-    if place and facts:
+    if place and len(facts) > FAST_FACTS:
         try:
             said = str(_ask_alf(f"Write Michael's {kind} briefing in plain, friendly UK English (no technical words): one short "
                                 "line for each fact, in the same order, each starting with '- '. Use ONLY these facts, keep "
@@ -2458,8 +2485,24 @@ def golden_run(why):
     if score is not None and not drop:
         g["best"] = max(best or 0, score)
     g["shelf_mt"], g["last"] = _shelf_mt(), run
+    undone = False
+    if drop and why == "after a change to his examples" and os.path.exists(os.path.join(LIBRARY_DIR, "his-requests.prev.json")):
+        LIBRARY.hold["his-requests"] = _shelf_mt()   # 0.12.2: go back to the last good examples by himself
+        g["held"] = {"at": stamp(), "shelf_mt": _shelf_mt(), "score": score}
+        undone = True
     save(GOLDEN, g)
     set_status(golden=run)
+    if undone:
+        LIBRARY.refresh()
+        again = golden_run("back on the last good examples")
+        with LOCK:
+            p = load(PATROL, {})
+            p.setdefault("found", []).append({"at": stamp(), "key": "golden_undo:" + stamp()[:13], "kind": "golden",
+                                              "text": f"Claude's last change to Alf's examples scored {score:g}% (best {best:g}%), so "
+                                                      f"Alf went back to the last good examples by himself, now {again.get('score')}%"})
+            save(PATROL, p)
+        log("golden_undone", bad=score, now=again.get("score"))
+        return run
     if drop:
         with LOCK:
             p = load(PATROL, {})
@@ -2510,6 +2553,267 @@ def memory_tidy():
     save(TIDY, {"made": stamp(), "notes": len(ids), "same_at": TIDY_SAME, "pairs": pairs[:500]})
     set_status(tidy={"made": stamp(), "open": sum(1 for p in pairs if p["status"] == "open"), "notes": len(ids)})
     log("tidy", notes=len(ids), pairs=len(pairs))
+
+
+# ---------- 0.12.2 (Michael 27 Dec 2026, Q1 D: the 5 missing parts "all now"; Q2 D: really busy while he is asleep) ----------
+RULE_IDEAS = os.path.join(DATA, "rule_ideas.json")
+CAMERA_RX = re.compile(r"^binary_sensor\.camera_(motion|person)_.+_eufy$")
+FAST_FACTS = 2                 # a round-up or briefing with this few facts is written by code at once (the fast setting)
+PROFILES = {"fast": {"limit": 220, "timeout": 90, "temp": 0.2},     # short wording jobs
+            "heavy": {"limit": 700, "timeout": 300, "temp": 0.2}}   # big round-ups, briefings, rule ideas
+# num_ctx stays 8192 for both: changing it makes the laptop load the brain again (slower, not faster)
+BUSY_GAP = 15                  # seconds between jobs while he is asleep (day: IDLE_GAP, 5 minutes)
+BUSY_JOBS = ["checks_more", "variants", "readings", "practise", "step"]
+BUSY_STATE = {"turn": 0, "since": None, "brain_s": 0.0, "jobs": 0}
+
+
+def asleep():
+    try:
+        return HA.get_state(ASLEEP).get("state") == "on"
+    except Exception:
+        return False
+
+
+def camera_facts(since_dt):
+    """Camera events in the round-ups: how often each camera saw movement or a person (only cameras that send them;
+    Michael has eufy alerts off for all but Milo's Toilet camera, so the others are normally silent)."""
+    ids = [x["entity_id"] for x in all_states() if CAMERA_RX.match(x["entity_id"]) and x.get("state") != "unavailable"]
+    if not ids:
+        return []
+    hours = max(1, round((now_uk() - since_dt).total_seconds() / 3600))
+    try:
+        hist = HA.get_history(ids, hours)
+    except Exception as e:
+        log("camera_facts_failed", error=str(e)[:120])
+        return []
+    out = {}
+    for rows in hist:
+        if not rows:
+            continue
+        eid, prev, n, last = rows[0].get("entity_id"), rows[0].get("state"), 0, None
+        for r in rows[1:]:
+            if r.get("state") == "on" and prev != "on":
+                n, last = n + 1, r.get("last_changed")
+            prev = r.get("state")
+        if n:
+            m = CAMERA_RX.match(eid)
+            cam = eid[len("binary_sensor.camera_" + m.group(1) + "_"):-len("_eufy")].replace("_", " ").title()
+            k = out.setdefault(cam, {"motion": 0, "person": 0, "last": ""})
+            k[m.group(1)] += n
+            k["last"] = max(k["last"], last or "")
+    facts = []
+    for cam, k in out.items():
+        when = datetime.fromisoformat(k["last"]).astimezone(UK).strftime("%H:%M") if k["last"] else "?"
+        bits = [f"movement {k['motion']} time{'s' if k['motion'] != 1 else ''}"] if k["motion"] else []
+        bits += [f"a person {k['person']} time{'s' if k['person'] != 1 else ''}"] if k["person"] else []
+        facts.append(f"The {cam} camera saw " + " and ".join(bits) + f", last at {when}")
+    return facts
+
+
+def rule_idea_facts():
+    """Counted facts from his records (7 days) that a rule idea can stand on."""
+    week = (now_uk() - timedelta(days=7)).isoformat()
+    facts = []
+    acts = {}
+    for line in (open(ACTIONS).read().splitlines() if os.path.exists(ACTIONS) else []):
+        try:
+            a = json.loads(line)
+        except ValueError:
+            continue
+        if a["t"] >= week:
+            h = datetime.fromisoformat(a["t"]).astimezone(UK).hour
+            acts.setdefault((a["entity_id"], a["service"], h), 0)
+            acts[(a["entity_id"], a["service"], h)] += 1
+    for (eid, svc, h), n in sorted(acts.items(), key=lambda x: -x[1])[:5]:
+        if n >= 3:
+            facts.append(f"Michael asked Alf to {svc.replace('_', ' ')} {eid} {n} times this week around {h:02d}:00")
+    seen = {}
+    for r in load(ROUNDUPS, []):
+        if r["at"] >= week:
+            for f in r.get("facts", []):
+                k = re.sub(r"\d+(?:[.:]\d+)?", "#", f)
+                seen.setdefault(k, [0, f])
+                seen[k][0] += 1
+    for k, (n, f) in sorted(seen.items(), key=lambda x: -x[1][0])[:5]:
+        if n >= 3:
+            facts.append(f"This came up in {n} round-ups this week: {f}")
+    kinds = {}
+    for f in load(PATROL, {}).get("found", []):
+        if f["at"] >= week:
+            kinds[f["kind"]] = kinds.get(f["kind"], 0) + 1
+    for k, n in kinds.items():
+        facts.append(f"The {k} watch found something {n} times this week")
+    for m in load(MISSES, []):
+        if m["status"] == "open" and m.get("count", 1) >= 2:
+            facts.append(f"Alf got '{m['said'][:80]}' wrong {m['count']} times ({m['why']})")
+    return facts[:14]
+
+
+def rule_ideas(place):
+    """His Part 4 'log-to-rule mining': Alf reads counted facts from his records and suggests rules or habits.
+    Ideas only, for Claude to check; nothing is ever added or changed by itself."""
+    facts = rule_idea_facts()
+    if not facts or not place:
+        return []
+    set_status(learning_now="Looking through my records for rule ideas")
+    p = PROFILES["heavy"]
+    try:
+        out = _ask_alf("These are counted facts from Michael's home records this week:\n" + "\n".join("- " + f for f in facts)
+                       + "\n\nSuggest up to 3 helpful rules or automations Claude could check with Michael. Each must rest on "
+                         "one fact above and repeat its number exactly. Reply as JSON: {\"ideas\": [{\"idea\": \"...\", "
+                         "\"because\": \"the fact\"}]}", True, False, place[0], place[1], place[2], "", p["temp"],
+                       limit=p["limit"], timeout=p["timeout"])
+    except Exception as e:
+        log("rule_ideas_failed", error=str(e)[:160])
+        return []
+    allowed = _numbers("\n".join(facts))
+    kept, items = [], load(RULE_IDEAS, [])
+    for i in (out or {}).get("ideas", [])[:3]:
+        text, why = str(i.get("idea", ""))[:300], str(i.get("because", ""))[:300]
+        if text and _numbers(text + " " + why) <= allowed and not any(norm(text) == norm(x["idea"]) for x in items):
+            kept.append({"id": uuid.uuid4().hex[:8], "at": stamp(), "idea": text, "because": why, "status": "for Claude"})
+    save(RULE_IDEAS, (items + kept)[-100:])
+    set_status(rule_ideas={"at": stamp(), "new": len(kept), "waiting": sum(1 for x in items + kept if x["status"] == "for Claude")})
+    log("rule_ideas", facts=len(facts), kept=len(kept))
+    return kept
+
+
+def _brain_secs(fn, *a, **k):
+    t0 = time.time()
+    try:
+        return fn(*a, **k)
+    finally:
+        BUSY_STATE["brain_s"] += time.time() - t0
+        BUSY_STATE["jobs"] += 1
+
+
+def variant_checks(place, n=2):
+    """Busy job: Alf says one of his checked commands in other words, then his real switch picking must still pick the
+    same device and on/off. A wrong pick goes on the miss list (marked as Alf's own wording, for Claude to judge)."""
+    exs = [e for e in _examples() if e.get("entity_id")]
+    if not exs:
+        return 0
+    states = {x["entity_id"]: x for x in all_states()}
+    wrong = 0
+    IDLE_STATE["checking"] = True
+    try:
+        for ex in random.sample(exs, min(n, len(exs))):
+            try:
+                out = _ask_alf(f'Michael said: "{ex["said"]}". Write 3 other everyday ways he might say exactly the same thing '
+                               '(same device, same on or off), short, UK English. Reply as JSON: {"ways": ["...", "...", "..."]}',
+                               True, False, place[0], place[1], place[2], "", 0.7, limit=120, timeout=90)
+            except Exception as e:
+                log("variants_failed", error=str(e)[:120])
+                continue
+            for way in [str(w)[:200] for w in (out or {}).get("ways", [])[:3] if w]:
+                r = check_one({"label": ex["label"], "said": way, "entity_id": ex["entity_id"], "action": ex["action"]}, states)
+                if not r["ok"] and not r.get("stale"):
+                    wrong += 1
+                    add_miss("variant", way, expected=f"{ex['entity_id']} {ex['action']}", got=r.get("got"),
+                             why=r["why"] + f" (Alf's own wording of: {ex['said']})")
+    finally:
+        IDLE_STATE["checking"] = False
+    log("variants", wrong=wrong)
+    return wrong
+
+
+def reading_checks(place, n=4):
+    """Busy job: a question about one real reading; the reading look-up must find it and the brain's answer must give
+    the real value (checked by code against Home Assistant). Misses go on the list."""
+    states = {x["entity_id"]: x for x in all_states()}
+    pool = [w for w in load(WATCH, []) if w.get("entity_id") in states
+            and states[w["entity_id"]].get("state") not in ("unavailable", "unknown", "")
+            and not any(p in w["entity_id"] for p in put_away())]
+    wrong = 0
+    for w in random.sample(pool, min(n, len(pool))):
+        x = states[w["entity_id"]]
+        v, unit = x.get("state"), (x.get("attributes") or {}).get("unit_of_measurement") or ""
+        q = f"What is the {w.get('name') or _nice((x.get('attributes') or {}).get('friendly_name', ''))} showing right now?"
+        found = lookup_readings(q)
+        if not any(s.get("entity_id") == w["entity_id"] for s in found):
+            wrong += 1
+            add_miss("reading", q, expected=w["entity_id"], why="the reading look-up did not find this device")
+            continue
+        try:
+            ans = str(_ask_alf("Readings:\n" + "\n".join(reading_line(s) for s in found[:12]) + f"\n\nQuestion: {q}\n"
+                               "Answer in one short line with the value exactly as shown.", False, False, place[0], place[1],
+                               place[2], "", 0.1, limit=60, timeout=60))
+        except Exception as e:
+            log("readings_failed", error=str(e)[:120])
+            continue
+        num = number(v)
+        shown = reading_line(x).lower()
+        ok = (num is not None and any(abs((number(t) or -1e9) - num) < 0.051 for t in re.findall(r"-?\d+(?:\.\d+)?", ans))) \
+            or (num is None and str(v).lower() in ans.lower()) or (num is None and any(wd in ans.lower() for wd in shown.split(": ")[-1:]))
+        if not ok:
+            wrong += 1
+            add_miss("reading", q, expected=f"{v}{unit}", got=ans[:120], why="the answer did not give the real value")
+    log("readings", asked=min(n, len(pool)), wrong=wrong)
+    return wrong
+
+
+def practise_misses():
+    """Busy job: re-try open switch misses; when one comes out right it is marked 'now right' (Claude still checks)."""
+    states = {x["entity_id"]: x for x in all_states()}
+    fixed = 0
+    with LOCK:
+        misses = load(MISSES, [])
+    for m in [m for m in misses if m["status"] == "open" and m["kind"] in ("check", "variant", "test_set") and m.get("expected")][:6]:
+        eid, _, action = m["expected"].partition(" ")
+        try:
+            r = check_one({"label": None, "said": m["said"], "entity_id": eid, "action": action}, states)
+        except Exception:
+            continue
+        m["practised"] = m.get("practised", 0) + 1
+        if r["ok"]:
+            m["status"], fixed = "now right", fixed + 1
+    with LOCK:
+        fresh = {x["id"]: x for x in load(MISSES, [])}
+        for m in misses:
+            if m["id"] in fresh:
+                fresh[m["id"]].update(status=m["status"], practised=m.get("practised", 0))
+        save(MISSES, list(fresh.values()))
+    return fixed
+
+
+def laptop_power(mode):
+    """His Q2 D: full processor speed on the laptop only while he is asleep (the laptop drops back by itself 10 minutes
+    after the last 'busy', so a crash here can never leave it loud)."""
+    w = laptop_watch_url()
+    if not w:
+        return
+    try:
+        req = urllib.request.Request(w + "/power", data=json.dumps({"mode": mode}).encode(), method="POST",
+                                     headers={"Content-Type": "application/json"})
+        urllib.request.urlopen(req, timeout=5).read()
+    except Exception as e:
+        log("laptop_power_failed", error=str(e)[:120])
+
+
+def busy_turn(place):
+    """Michael's Q2 D: while Sleep as Android says he is asleep (night or nap), the laptop on mains and not hot, Alf works
+    back to back with a short rest, aiming at half the laptop or more. Still look only, one job at a time."""
+    job = BUSY_JOBS[BUSY_STATE["turn"] % len(BUSY_JOBS)]
+    BUSY_STATE["turn"] += 1
+    laptop_power("busy")
+    if BUSY_STATE["since"] is None:
+        BUSY_STATE.update(since=stamp(), brain_s=0.0, jobs=0)
+    set_status(learning_now="Busy while you sleep: " + {"checks_more": "checking more of your commands",
+               "variants": "trying your commands in other words", "readings": "checking I read your devices right",
+               "practise": "practising my misses", "step": "a learning step"}[job])
+    if job == "checks_more":
+        _brain_secs(check_examples, batch=12)
+    elif job == "variants":
+        _brain_secs(variant_checks, place)
+    elif job == "readings":
+        _brain_secs(reading_checks, place)
+    elif job == "practise":
+        _brain_secs(practise_misses)
+    else:
+        _brain_secs(learn, "step", FOCUS_ORDER[BUSY_STATE["turn"] % len(FOCUS_ORDER)])
+    up = max(1.0, (now_uk() - datetime.fromisoformat(BUSY_STATE["since"])).total_seconds())
+    set_status(busy={"since": BUSY_STATE["since"], "jobs": BUSY_STATE["jobs"], "brain_minutes": round(BUSY_STATE["brain_s"] / 60, 1),
+                     "brain_share": round(100 * BUSY_STATE["brain_s"] / up), "last_job": job, "at": stamp()})
 
 
 # ---------- Engine numbers (Michael 25 Dec 2026: "as much detail as I can, even CPU/memory") ----------
@@ -3428,6 +3732,8 @@ class Api(BaseHTTPRequestHandler):
             return self.reply(200, {"checked": p.get("checked"), "found": p.get("found", [])[-60:], "put_away": put_away()})
         if path == "/api/briefings":
             return self.reply(200, load(BRIEFINGS, {}))
+        if path == "/api/rule-ideas":   # 0.12.2
+            return self.reply(200, load(RULE_IDEAS, []))
         if path == "/api/golden":
             return self.reply(200, load(GOLDEN, {}))
         if path == "/api/tidy":
