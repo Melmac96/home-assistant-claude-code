@@ -2680,6 +2680,8 @@ def _idle_turn():
         set_status(idle_paused="a test is running")
         return 120
     on_battery = laptop and (lap.get("power") or {}).get("plugged_in") is False   # his laptop addendum: no brain jobs on battery
+    if power_cut():   # 0.15.4 (Gemini idea 1, his A 27 Dec 2026): in a power cut no brain jobs, like on battery; code-only jobs go on
+        on_battery = True
     _card_check(lap)
     hot = bool(lap.get("hot_since"))   # a part within 10°C of its own limit (the laptop's watch): rest, whatever the mode
     if sleeping and laptop and not on_battery and not hot and not due:
@@ -2701,7 +2703,8 @@ def _idle_turn():
         IDLE_STATE["last_job"] = time.time()
         return 300
     if not due:
-        set_status(idle_paused=("learning waits for the laptop" + (" to be plugged in" if on_battery else ""))
+        set_status(idle_paused=("learning waits until the power is back" if power_cut() else
+                                "learning waits for the laptop" + (" to be plugged in" if on_battery else ""))
                    if laptop and on_battery or not laptop else "the laptop is warm, resting a moment")
         return 60
     job = due[0]
@@ -3186,6 +3189,14 @@ DAY_BATCH = 3
 def asleep():
     try:
         return HA.get_state(ASLEEP).get("state") == "on"
+    except Exception:
+        return False
+
+
+def power_cut():
+    """0.15.4: the house power cut flag (set by the Power Station - Power cut automation, cleared when the power is back)."""
+    try:
+        return HA.get_state("input_boolean.power_cut_whole_home_anker").get("state") == "on"
     except Exception:
         return False
 

@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.15.4
+- Power cut (Gemini's idea, Michael's A 27 Dec 2026): while the house power cut flag is on, Alf does no brain jobs (like when the laptop is on battery); the light code-only jobs carry on, and chat still works.
+
 ## 0.15.3
 - The 'lessons' shelf is in the list of shelves Alf loads (0.15.1 looked it up but never loaded it).
 
