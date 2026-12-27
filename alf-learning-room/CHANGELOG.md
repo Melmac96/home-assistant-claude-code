@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.12.3
+- Gentle learning all day (Michael's Q3 A, 27 Dec 2026): while he is up, the laptop plugged in and not warm, Alf does one short job a minute (3 checked commands, practising a miss, 2 device readings, 1 command in other words; each 3-14 seconds) at the laptop's normal speed, and stops for 5 minutes whenever he chats. Night busy mode is unchanged. The laptop's own heat guard keeps the processor and graphics card under 75% of their top temperature.
+
 ## 0.12.2
 - The five parts still missing from Michael's lists, all at once (his Q1 D): camera events in the round-ups (how often each camera saw movement or a person); rule ideas from his records each night (counted facts only, every number checked, kept for Claude, never added by themselves); Alf goes back to the last good set of his examples by himself when Claude's change scores worse, then re-tests; a fast setting (one or two facts are written by code at once, short time limits for small wording jobs; the thinking window stays 8192 so the brain is never reloaded); Bluetooth facts on the house reference sheet (v2).
 - Busy while he is asleep (his Q2 D): when Sleep as Android says he is asleep (night or nap), the laptop is plugged in and not hot, Alf works back to back with a 15-second rest: more of his checked commands, his commands in other words (must still pick the same device), checks that he reads real devices right, practising misses, learning steps and the nightly rule ideas. Still look only, one job at a time; rests 5 minutes if a laptop part gets near its limit. Day pace is unchanged.

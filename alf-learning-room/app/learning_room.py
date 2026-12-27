@@ -52,7 +52,7 @@ MEMORY_DIR = os.path.join(DATA, "memory")
 NORMALS = os.path.join(DATA, "normals.json")   # 0.7.0: each reading's normal range for each hour of the day
 UNUSUAL = os.path.join(DATA, "unusual.json")   # 0.7.0: readings outside their normal range, and what Claude said about each
 APPS_DIR = os.path.join(DATA, "apps")   # facts from Michael's own My apps, sent in by Home Assistant every 15 min (his yes 25 Dec 2026)
-VERSION = "0.12.2"
+VERSION = "0.12.3"
 
 AREAS = {
     "day": "You and your day",
@@ -2057,16 +2057,14 @@ def _idle_turn():
     if not sleeping and BUSY_STATE["since"]:
         BUSY_STATE["since"] = None
         laptop_power("normal")   # he is up: quiet at once
-    if time.time() - IDLE_STATE["last_job"] < (BUSY_GAP if sleeping else IDLE_GAP):
-        return 10 if sleeping else 30
+    if time.time() - IDLE_STATE["last_job"] < (BUSY_GAP if sleeping else DAY_GAP):
+        return 10 if sleeping else 15
     s = load(STATUS, {})
     due = [j for j in [_brain_due(s, now)] if j]
     for job in ("roundup", "checks"):
         last = s.get("last_" + job)
         if not last or now - datetime.fromisoformat(last) >= timedelta(minutes=IDLE[job]["every_min"]):
             due.append(job)
-    if not due and not sleeping:
-        return 60   # nothing waiting: no brain work at all, the laptop's brain unloads by itself
     chat = load(CHAT, [])
     if time.time() - IDLE_STATE["chat_at"] < 300 or (chat and now - datetime.fromisoformat(chat[-1]["t"]) < timedelta(minutes=5)):
         set_status(idle_paused="you were chatting")
@@ -2089,12 +2087,18 @@ def _idle_turn():
             busy_turn(place)
         IDLE_STATE["last_job"] = time.time()
         return 5
+    if not sleeping and laptop and not on_battery and not hot and not due:
+        set_status(idle_paused=None)   # his Q3 A (27 Dec): gentle learning all day, short jobs, stops when he chats
+        busy_turn(place, day=True)
+        IDLE_STATE["last_job"] = time.time()
+        return 15
     if sleeping and hot:
         set_status(idle_paused="the laptop is hot, resting 5 minutes")
         IDLE_STATE["last_job"] = time.time()
         return 300
     if not due:
-        set_status(idle_paused="busy mode waits for the laptop" + (" to be plugged in" if on_battery else ""))
+        set_status(idle_paused=("learning waits for the laptop" + (" to be plugged in" if on_battery else ""))
+                   if laptop and on_battery or not laptop else "the laptop is warm, resting a moment")
         return 60
     job = due[0]
     if job.startswith("golden") and (not laptop or on_battery):
@@ -2564,7 +2568,13 @@ PROFILES = {"fast": {"limit": 220, "timeout": 90, "temp": 0.2},     # short word
 # num_ctx stays 8192 for both: changing it makes the laptop load the brain again (slower, not faster)
 BUSY_GAP = 15                  # seconds between jobs while he is asleep (day: IDLE_GAP, 5 minutes)
 BUSY_JOBS = ["checks_more", "variants", "readings", "practise", "step"]
-BUSY_STATE = {"turn": 0, "since": None, "brain_s": 0.0, "jobs": 0}
+BUSY_STATE = {"turn": 0, "since": None, "brain_s": 0.0, "jobs": 0, "day": None}
+# His Q3 A (27 Dec 2026 ~01:05 UK): "All day at a gentle pace, stopping at once when you talk to him so his answers stay
+# fast". Day jobs are the short ones only (a few seconds each, so his chat never waits long behind one), a minute apart,
+# laptop at its normal speed (no busy switch). The heat guard on the laptop still keeps every part under 75% of its limit.
+DAY_JOBS = ["checks_more", "practise", "readings", "variants"]
+DAY_GAP = 60
+DAY_BATCH = 3
 
 
 def asleep():
@@ -2790,29 +2800,31 @@ def laptop_power(mode):
         log("laptop_power_failed", error=str(e)[:120])
 
 
-def busy_turn(place):
+def busy_turn(place, day=False):
     """Michael's Q2 D: while Sleep as Android says he is asleep (night or nap), the laptop on mains and not hot, Alf works
     back to back with a short rest, aiming at half the laptop or more. Still look only, one job at a time."""
-    job = BUSY_JOBS[BUSY_STATE["turn"] % len(BUSY_JOBS)]
+    jobs = DAY_JOBS if day else BUSY_JOBS
+    job = jobs[BUSY_STATE["turn"] % len(jobs)]
     BUSY_STATE["turn"] += 1
-    laptop_power("busy")
-    if BUSY_STATE["since"] is None:
-        BUSY_STATE.update(since=stamp(), brain_s=0.0, jobs=0)
-    set_status(learning_now="Busy while you sleep: " + {"checks_more": "checking more of your commands",
+    if not day:
+        laptop_power("busy")
+    if BUSY_STATE["since"] is None or BUSY_STATE["day"] != day:
+        BUSY_STATE.update(since=stamp(), brain_s=0.0, jobs=0, day=day)
+    set_status(learning_now=("Learning while you're up: " if day else "Busy while you sleep: ") + {"checks_more": "checking more of your commands",
                "variants": "trying your commands in other words", "readings": "checking I read your devices right",
                "practise": "practising my misses", "step": "a learning step"}[job])
     if job == "checks_more":
-        _brain_secs(check_examples, batch=12)
+        _brain_secs(check_examples, batch=DAY_BATCH if day else 12)
     elif job == "variants":
-        _brain_secs(variant_checks, place)
+        _brain_secs(variant_checks, place, *([1] if day else []))
     elif job == "readings":
-        _brain_secs(reading_checks, place)
+        _brain_secs(reading_checks, place, *([2] if day else []))
     elif job == "practise":
         _brain_secs(practise_misses)
     else:
         _brain_secs(learn, "step", FOCUS_ORDER[BUSY_STATE["turn"] % len(FOCUS_ORDER)])
     up = max(1.0, (now_uk() - datetime.fromisoformat(BUSY_STATE["since"])).total_seconds())
-    set_status(busy={"since": BUSY_STATE["since"], "jobs": BUSY_STATE["jobs"], "brain_minutes": round(BUSY_STATE["brain_s"] / 60, 1),
+    set_status(busy={"mode": "day" if day else "asleep", "since": BUSY_STATE["since"], "jobs": BUSY_STATE["jobs"], "brain_minutes": round(BUSY_STATE["brain_s"] / 60, 1),
                      "brain_share": round(100 * BUSY_STATE["brain_s"] / up), "last_job": job, "at": stamp()})
 
 
