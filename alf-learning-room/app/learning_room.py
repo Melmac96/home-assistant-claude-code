@@ -52,7 +52,8 @@ MEMORY_DIR = os.path.join(DATA, "memory")
 NORMALS = os.path.join(DATA, "normals.json")   # 0.7.0: each reading's normal range for each hour of the day
 UNUSUAL = os.path.join(DATA, "unusual.json")   # 0.7.0: readings outside their normal range, and what Claude said about each
 APPS_DIR = os.path.join(DATA, "apps")   # facts from Michael's own My apps, sent in by Home Assistant every 15 min (his yes 25 Dec 2026)
-VERSION = "0.15.5"
+VERSION = "0.15.6"
+CHAT_LIMIT = 900   # 0.15.6 (his Q3 A, 27 Dec): most words a chat answer may have, so a loop can never run on
 
 AREAS = {
     "day": "You and your day",
@@ -1293,6 +1294,37 @@ def drop_choice_list(answer):
     return answer.strip()
 
 
+def stop_repeats(answer):
+    """0.15.6 (Michael 27 Dec 2026, his Q3 A, after his 17:17 screenshot): the brain got stuck saying the same few
+    sentences over and over ('You're also very fond of your flat ...'). The program keeps each sentence once and cuts
+    the answer where it starts going round in circles."""
+    bits = re.split(r"((?<=[.!?])\s+)", str(answer or ""))
+    seen, out, again = set(), [], 0
+    for i in range(0, len(bits), 2):
+        sentence, gap = bits[i], (bits[i + 1] if i + 1 < len(bits) else "")
+        key = re.sub(r"\s+", " ", re.sub(r"[^a-z0-9 ]", "", sentence.lower())).strip()
+        if len(key) > 15 and key in seen:
+            again += 1
+            if again >= 2:
+                break
+            continue
+        seen.add(key)
+        out += [sentence, gap]
+    return "".join(out).strip() if again else str(answer or "").strip()
+
+
+def clean_marks(answer):
+    """0.15.6 (his Q3 A): My Alf shows plain text, so the brain's ** stars, # headings and * bullets came out as
+    stray marks; and he copied his own sheet line 'Real answer first, joke second' into the answer."""
+    t = re.sub(r"\*\*(.+?)\*\*", r"\1", str(answer or ""), flags=re.S)
+    t = re.sub(r"__(.+?)__", r"\1", t, flags=re.S)
+    t = re.sub(r"(?m)^\s*#{1,6}\s*", "", t)
+    t = re.sub(r"(?m)^(\s*)[*-]\s+", r"\1• ", t)
+    t = t.replace("**", "")
+    t = re.sub(r"(?i)\breal answer first\b[^:.!?\n]*[:.!]?\s*", "", t)
+    return t.strip() or str(answer or "").strip()
+
+
 def last_alf_text():
     return next((c["text"] for c in reversed(load(CHAT, [])) if c.get("who") == "alf"), "")
 
@@ -1479,10 +1511,10 @@ def character():
         return ""
 
 
-def ask_alf(prompt, json_mode=True, gentle=False, system="", place_now=None, temp=0.4):
+def ask_alf(prompt, json_mode=True, gentle=False, system="", place_now=None, temp=0.4, limit=None):
     place, url, model = place_now or brain_place()
     try:
-        return _ask_alf(prompt, json_mode, gentle, place, url, model, system, temp)
+        return _ask_alf(prompt, json_mode, gentle, place, url, model, system, temp, limit)
     except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as e:
         if place != "laptop":
             raise
@@ -1490,7 +1522,7 @@ def ask_alf(prompt, json_mode=True, gentle=False, system="", place_now=None, tem
         LAPTOP_SEEN.update({"t": time.time(), "up": False})
         opts = options()
         return _ask_alf(prompt, json_mode, gentle, "mini PC", opts.get("ollama_url", "http://76e18fb5-ollama:11434"),
-                        opts.get("model", "qwen3.5:4b"), system, temp)
+                        opts.get("model", "qwen3.5:4b"), system, temp, limit)
 
 
 # 0.11.8 (Michael 26 Dec 2026, his A + A): the laptop part of My Alf. Alf tells the laptop's own watch what job he is
@@ -1567,6 +1599,8 @@ def _ask_alf_now(prompt, json_mode, gentle, place, url, model, system="", temp=0
         req_body["options"]["num_predict"] = int(limit)   # 0.12.0: idle jobs have a word limit
     if json_mode:
         req_body["format"] = "json"
+    else:   # 0.15.6 (his Q3 A): look further back for repeats (Ollama's own default only looks back 64 pieces of words)
+        req_body["options"].update({"repeat_penalty": 1.15, "repeat_last_n": 256})
     body = json.dumps(req_body).encode()
     req = urllib.request.Request(url.rstrip("/") + "/api/chat",
                                  data=body, method="POST", headers={"Content-Type": "application/json"})
@@ -3850,7 +3884,7 @@ def exam_answer(text):
     t0 = time.time()
     system, prompt, here, looked, past, books = chat_prompt(text, [{"who": "michael", "text": text, "t": stamp()}])
     try:
-        answer = drop_choice_list(ask_alf(prompt, json_mode=False, system=system, place_now=here).strip())
+        answer = clean_marks(stop_repeats(drop_choice_list(ask_alf(prompt, json_mode=False, system=system, place_now=here, limit=CHAT_LIMIT).strip())))
     except Exception as e:
         return {"error": "the brain did not answer: " + str(e)[:120]}
     return {"answer": answer[:2000], "seconds": round(time.time() - t0, 1), "brain": here[0], "model": here[2],
@@ -3886,8 +3920,8 @@ def chat_with_alf(text):
         return {"chat": chat[-60:]}
     system, prompt, here, looked, past, books = chat_prompt(text, chat)
     try:
-        answer = tidy_catchphrases(ask_alf(prompt, json_mode=False, system=system, place_now=here).strip(), last_alf_text())
-        answer = drop_choice_list(answer)
+        answer = tidy_catchphrases(ask_alf(prompt, json_mode=False, system=system, place_now=here, limit=CHAT_LIMIT).strip(), last_alf_text())
+        answer = clean_marks(stop_repeats(drop_choice_list(answer)))
     except Exception as e:
         answer = "Sorry, my brain didn't answer just then. Please try again in a minute."
         log("chat_failed", error=str(e)[:160])
