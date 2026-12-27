@@ -52,7 +52,7 @@ MEMORY_DIR = os.path.join(DATA, "memory")
 NORMALS = os.path.join(DATA, "normals.json")   # 0.7.0: each reading's normal range for each hour of the day
 UNUSUAL = os.path.join(DATA, "unusual.json")   # 0.7.0: readings outside their normal range, and what Claude said about each
 APPS_DIR = os.path.join(DATA, "apps")   # facts from Michael's own My apps, sent in by Home Assistant every 15 min (his yes 25 Dec 2026)
-VERSION = "0.11.8"
+VERSION = "0.12.0"
 
 AREAS = {
     "day": "You and your day",
@@ -725,7 +725,7 @@ def day_summary(area=None):
             for _, v in points:
                 counts[str(v)] = counts.get(str(v), 0) + 1
             changes = [f"{t[11:16]} {v}" for i, (t, v) in enumerate(points) if i == 0 or v != points[i - 1][1]]
-            lines.append(f"- {item['name']}: " + ", ".join(f"{v} {n} hours" for v, n in counts.items())
+            lines.append(f"- {item['name']}: " + ", ".join(f"{v} {n * LOOK_EVERY_MIN / 60:g} hours" for v, n in counts.items())
                          + "; changes at " + ", ".join(changes[:12]))
     return lines
 
@@ -1165,7 +1165,7 @@ def answer_which(text, chat):
             "offer": dict(o, t=stamp())}
 
 
-def find_switch(text, candidates):
+def find_switch(text, candidates, skip_label=None):
     """Ask the brain (JSON, cold) whether he asked to switch one of the candidate things. The program checks the
     answer: the entity must be one of the candidates and the action one of its own two."""
     pick = [s for s in candidates if s["entity_id"].split(".")[0] in SWITCH_DOMAINS
@@ -1177,7 +1177,8 @@ def find_switch(text, candidates):
         return None
     lines = "\n".join(f"{s['entity_id']} '{(s.get('attributes') or {}).get('friendly_name', '')}' = {s.get('state')}" for s in pick)
     qv = embed([text[:300]], "search_query: ")   # 0.11.0 (his Q3 C): the HA-trained brains' examples, as a guide
-    mine = LIBRARY.search(qv[0] if qv else None, limit=3, shelves=("his-requests",))   # 0.11.3 (his Q2 A): his own first
+    mine = [x for x in LIBRARY.search(qv[0] if qv else None, limit=4, shelves=("his-requests",))
+            if x[1].get("label") != skip_label][:3]   # 0.11.3 (his Q2 A): his own first; 0.12.0: a check leaves its own one out
     shown = mine or LIBRARY.search(qv[0] if qv else None, limit=3, shelves=("requests",))
     guide = (("Examples from Michael's own home (checked):\n" if mine else "Examples from other homes (other devices, only to show the idea):\n")
              + "\n".join(p["text"] for _, p in shown) + "\n\n") if shown else ""
@@ -1210,6 +1211,8 @@ def find_switch(text, candidates):
     eid = match["entity_id"]
     if not names_his_thing(text, (match.get("attributes") or {}).get("friendly_name") or eid):
         log("switch_pick_refused", entity_id=eid, why="not the thing he named")
+        if not IDLE_STATE.get("checking"):
+            add_miss("refused", text, got=eid, why="the brain picked something he did not name")
         return None
     on, off = SWITCH_DOMAINS[eid.split(".")[0]]
     return {"entity_id": eid, "name": (match.get("attributes") or {}).get("friendly_name") or eid,
@@ -1230,6 +1233,7 @@ def answer_offer(text, chat):
     if NO.match(text):
         offer["done"] = "no"
         log("switch_declined", entity_id=offer["entity_id"])
+        add_miss("declined", offer.get("said", ""), got=offer["entity_id"], why="he said no to the offer")
         return "Righto, I'll leave it as it is."
     if not YES.match(text):
         return None
@@ -1468,7 +1472,8 @@ def ask_alf(prompt, json_mode=True, gentle=False, system="", place_now=None, tem
 JOB_WORDS = {"chat_with_alf": "Alf answering you in chat", "find_switch": "Alf working out which switch you meant",
              "make_hints": "Alf making memory hints", "learn": "Alf learning from the house",
              "_chat_facts": "Alf picking facts out of your chat", "say_chat": "Alf thinking of something to say",
-             "say_hello": "Alf saying hello"}
+             "say_hello": "Alf saying hello", "roundup": "Alf writing his round-up",
+             "check_examples": "Alf checking his switch picks against Home Assistant"}
 
 
 def _job_word():
@@ -1510,17 +1515,17 @@ def laptop_status():
         return {"ok": False, "problem": "laptop not answering", "error": str(e)[:120]}
 
 
-def _ask_alf(prompt, json_mode, gentle, place, url, model, system="", temp=0.4):
+def _ask_alf(prompt, json_mode, gentle, place, url, model, system="", temp=0.4, limit=None, timeout=900):
     if place == "laptop":
-        laptop_say(_job_word(), 900)
+        laptop_say(_job_word(), min(timeout, 900))
         try:
-            return _ask_alf_now(prompt, json_mode, gentle, place, url, model, system, temp)
+            return _ask_alf_now(prompt, json_mode, gentle, place, url, model, system, temp, limit, timeout)
         finally:
             laptop_say("", 0)
-    return _ask_alf_now(prompt, json_mode, gentle, place, url, model, system, temp)
+    return _ask_alf_now(prompt, json_mode, gentle, place, url, model, system, temp, limit, timeout)
 
 
-def _ask_alf_now(prompt, json_mode, gentle, place, url, model, system="", temp=0.4):
+def _ask_alf_now(prompt, json_mode, gentle, place, url, model, system="", temp=0.4, limit=None, timeout=900):
     messages = ([{"role": "system", "content": system}] if system else []) + [{"role": "user", "content": prompt}]
     req_body = {
         "model": model,
@@ -1530,12 +1535,14 @@ def _ask_alf_now(prompt, json_mode, gentle, place, url, model, system="", temp=0
     }
     if gentle and place == "mini PC":
         req_body["options"]["num_thread"] = GENTLE_THREADS
+    if limit:
+        req_body["options"]["num_predict"] = int(limit)   # 0.12.0: idle jobs have a word limit
     if json_mode:
         req_body["format"] = "json"
     body = json.dumps(req_body).encode()
     req = urllib.request.Request(url.rstrip("/") + "/api/chat",
                                  data=body, method="POST", headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=900) as r:
+    with urllib.request.urlopen(req, timeout=timeout) as r:
         out = json.load(r)
     # speed of this answer, straight from the brain's own timings (one word is about 1.3 tokens)
     ev, evd = out.get("eval_count") or 0, out.get("eval_duration") or 0
@@ -1545,6 +1552,8 @@ def _ask_alf_now(prompt, json_mode, gentle, place, url, model, system="", temp=0
                            "words_per_second": round(ev / (evd / 1e9) / 1.3, 1),
                            "reading_tokens_per_second": round(pe / (ped / 1e9), 1) if pe and ped else None,
                            "answer_tokens": ev, "question_tokens": pe,
+                           "reading_seconds": round(ped / 1e9, 2) if ped else None,   # 0.12.0: short = the start was kept ready
+                           "load_seconds": round((out.get("load_duration") or 0) / 1e9, 2),
                            "seconds": round((out.get("total_duration") or 0) / 1e9, 1), "brain": model, "where": place})
         set_status(last_speed=dict(LAST_SPEED))
     content = out["message"]["content"]
@@ -1741,6 +1750,314 @@ def learn(kind="night", focus=None):
     trim_readings()
     trim_engine()
     return {"ok": True, "notes": added_notes, "questions": added_questions, "seconds": secs}
+
+
+# ---------- 0.12.0 Grounded idle jobs (Michael 27 Dec 2026: his plan instead of self-study, Q1 B, Q2 B + addendum) ----------
+# His brain does not change by itself, so idle time goes on grounded, gated jobs: (1) round-ups every hour (the big kind
+# overnight) of new Home Assistant errors, odd readings and devices that dropped out; (2) real checks: his checked
+# examples run through the switch picking, and code (not the brain) checks every pick against Home Assistant's own list
+# of devices and actions; (3) rest when nothing is due. Hard limits: look only (these jobs never switch or write anything
+# in Home Assistant), a time and word limit on every brain call, a rest gap between jobs, never while he chats or a test
+# runs, never on the mini PC (round-ups are then written by code alone). Real misses go on a list with the right answer.
+ROUNDUPS = os.path.join(DATA, "roundups.json")
+MISSES = os.path.join(DATA, "misses.json")
+CHECKS = os.path.join(DATA, "checks.json")
+ERRORS_FEED = os.environ.get("ALF_ERRORS", "/config/errors.json")   # written by Claude's error watch every 30 min (masked)
+REFERENCE = os.environ.get("ALF_REFERENCE", "/config/reference.md")   # the house reference sheet Claude keeps (private)
+IDLE = {"roundup": {"every_min": 60, "seconds": 120, "tokens": 260, "hours": 1, "lines": 4},
+        "roundup_big": {"seconds": 300, "tokens": 700, "hours": 8, "lines": 10},
+        "checks": {"every_min": 30, "batch": 6, "seconds": 60}}
+BIG_FROM, BIG_TO = 23, 7       # his Q2 B: "plus big ones overnight": the hourly round-up is the big kind 23:00-07:00 UK
+IDLE_GAP = 300                 # rest at least 5 minutes between two idle jobs
+IDLE_PAUSE_WORDS = ("weekly clever test", "claude testing")
+IDLE_STATE = {"chat_at": 0.0, "last_job": 0.0, "checking": False}
+GOLDEN_EVERY = 5               # every 5th checked example = the golden set (16 of 78), re-run after any brain change
+LOW_BATTERY = 20               # % for the quick battery answer
+ROUNDUP_WORDS = re.compile(r"\b(round.?up|errors?|problems?|happen\w*|going on|anything (odd|unusual|wrong|new)|overnight)\b", re.I)
+QUICK_BATTERY = re.compile(r"\bbatter(y|ies)\b.*\b(low|flat|need\w*|chang\w*|charg\w*|dying|ok|okay)\b|\b(low|flat) batter", re.I)
+QUICK_HOUSE = re.compile(r"\bhow('?s| is| are)( the| my)? (house|home|flat|things)( (looking|doing|going))?\b", re.I)
+REF_CACHE = {"mt": 0.0, "text": ""}
+
+
+def reference_sheet():
+    """The house reference sheet, right after the character sheet: it rarely changes, so the brain keeps it ready."""
+    try:
+        mt = os.path.getmtime(REFERENCE)
+        if mt != REF_CACHE["mt"]:
+            with open(REFERENCE, encoding="utf-8") as f:
+                REF_CACHE.update(mt=mt, text=f.read().strip()[:2500])
+    except OSError:
+        REF_CACHE.update(mt=0.0, text="")
+    return ("\n\n" + REF_CACHE["text"]) if REF_CACHE["text"] else ""
+
+
+def add_miss(kind, said, expected=None, got=None, why="", fix=None):
+    """A real miss, with the right answer when it is known. Claude folds the fixes into his examples."""
+    with LOCK:
+        misses = load(MISSES, [])
+        for m in misses:
+            if m["status"] == "open" and m["kind"] == kind and norm(m["said"]) == norm(said) and m.get("got") == got:
+                m.update(count=m.get("count", 1) + 1, at=stamp())
+                break
+        else:
+            misses.append({"id": uuid.uuid4().hex[:8], "at": stamp(), "kind": kind, "said": str(said)[:300],
+                           "expected": expected, "got": got, "why": why, "fix": fix, "count": 1, "status": "open"})
+        save(MISSES, misses[-300:])
+    set_status(misses_open=sum(1 for m in misses if m["status"] == "open"))
+
+
+def _numbers(text):
+    return set(re.findall(r"\d+(?:[.:]\d+)?", text))
+
+
+def roundup_facts(hours):
+    since = (now_uk() - timedelta(hours=hours)).isoformat()
+    facts = []
+    feed = load(ERRORS_FEED, {})
+    for p in feed.get("problems", []):
+        if p.get("at", "") >= since[:16].replace("T", " "):
+            facts.append(f"Home Assistant problem at {p['at'][11:16]}: {p['text']}")
+    groups = {}
+    for g in feed.get("groups", []):
+        if g.get("at", "") >= since[:16].replace("T", " "):
+            k = g["logger"]
+            groups.setdefault(k, [0, g["msg"], g["at"]])
+            groups[k][0] += g["n"]
+            groups[k][2] = g["at"]
+    told = " ".join(f.lower() for f in facts)
+    for k, (n, msg, at) in sorted(groups.items(), key=lambda x: -x[1][0])[:6]:
+        if k.split(".")[-1].lower() in told:
+            continue   # already in a plain problem line above
+        facts.append(f"Home Assistant error from {k.split('.')[-1]}, {n} time{'s' if n != 1 else ''}, last at {at[11:16]}: {msg[:160]}")
+    for u in load(UNUSUAL, []):
+        if u.get("kind") != "history" and u["status"] in ("open", "over") and (u.get("last_seen") or u["started"]) >= since:
+            facts.append(u.get("words") or unusual_words(u))
+    # only devices that NEWLY dropped out: things put away for months stay offline and are never reported (his rule)
+    s = load(STATUS, {})
+    seen_off, first = dict(s.get("not_answering_since") or {}), "not_answering_since" not in s
+    off_now = {i["id"]: i["name"] for i in load(LADDER, []) if i["area"] not in locked_areas() and i.get("ok") is False}
+    seen_off = {k: v for k, v in seen_off.items() if k in off_now}
+    for k in off_now:
+        seen_off.setdefault(k, "2000-01-01T00:00:00+00:00" if first else stamp())
+    set_status(not_answering_since=seen_off)
+    gone = [off_now[k] for k, t in seen_off.items() if t >= since]
+    if gone:
+        facts.append("Stopped answering: " + ", ".join(gone[:12]) + (f" and {len(gone) - 12} more" if len(gone) > 12 else ""))
+    s = load(STATUS, {})
+    if s.get("brain_card_low"):
+        facts.append(f"Alf's brain now fits {s.get('brain_card_now')}% on the laptop's graphics card, less than the "
+                     f"{s.get('brain_card_best')}% it had before, so answers may be slower")
+    own = {}
+    try:
+        with open(LOG) as f:
+            for line in f.readlines()[-3000:]:
+                row = json.loads(line)
+                if row.get("t", "") >= since and str(row.get("kind", "")).endswith(("_failed", "_error")):
+                    own[row["kind"]] = own.get(row["kind"], 0) + 1
+    except (OSError, ValueError):
+        pass
+    for k, n in own.items():
+        facts.append(f"Alf's own job '{k.replace('_', ' ')}' went wrong {n} time{'s' if n != 1 else ''}")
+    return facts
+
+
+def roundup(place=None):
+    """Job 1: a short plain round-up. Code gathers the facts; the brain only words them, and every number it writes must
+    be one of the facts' numbers, or the code's own list is kept instead."""
+    now = now_uk()
+    big = now.hour >= BIG_FROM or now.hour < BIG_TO
+    cfg = IDLE["roundup_big" if big else "roundup"]
+    hours = cfg.get("hours", IDLE["roundup"]["hours"])
+    set_status(learning_now=("Writing the big overnight round-up" if big else "Writing his round-up of the last hour"))
+    facts = roundup_facts(hours)
+    by = "code"
+    if not facts:
+        text = f"All quiet in the last {hours} hour{'s' if hours != 1 else ''}: no new errors, nothing odd in the readings."
+    else:
+        text = "\n".join("- " + f for f in facts[:cfg["lines"]])
+        if place:
+            try:
+                said = str(_ask_alf("Write a short round-up for Michael in plain, friendly UK English (no technical words), "
+                                    "one short line for each fact, in the same order, each starting with '- '. Use ONLY these "
+                                    "facts, keep every time and number exactly as written, and add nothing:\n"
+                                    + "\n".join("- " + f for f in facts[:cfg["lines"]])
+                                    + "\n\nRound-up:", False, False, place[0], place[1], place[2], "", 0.2,
+                                    limit=cfg["tokens"], timeout=cfg["seconds"])).strip()
+                kept = "\n".join(facts[:cfg["lines"]])
+                if said and _numbers(said) == _numbers(kept):   # nothing added and nothing left out
+                    text, by = said[:2000], "brain"
+                else:
+                    log("roundup_kept_code", why="the brain added a number")
+            except Exception as e:
+                log("roundup_failed", error=str(e)[:160])
+    items = load(ROUNDUPS, [])
+    items.append({"at": stamp(), "kind": "big" if big else "hourly", "hours": hours, "facts": facts, "text": text, "by": by})
+    save(ROUNDUPS, items[-72:])
+    set_status(roundup={"at": stamp(), "kind": "big" if big else "hourly", "text": text, "facts": len(facts), "by": by})
+    log("roundup", size="big" if big else "hourly", facts=len(facts), by=by)
+    return text
+
+
+def _examples():
+    shelf = LIBRARY.shelves.get("his-requests") or {}
+    out = []
+    for n, p in enumerate(shelf.get("pieces", [])):
+        m = re.match(r'Michael said: "(.*)" -> (\{.*\})\s*$', p.get("text", ""))
+        if m:
+            try:
+                want = json.loads(m.group(2))
+            except ValueError:
+                continue
+            out.append({"label": p.get("label"), "said": m.group(1), "entity_id": want.get("entity_id"),
+                        "action": want.get("action"), "golden": n % GOLDEN_EVERY == 0})
+    return out
+
+
+def check_one(ex, states):
+    """One checked example through the real switch picking (nothing is ever switched: find_switch only answers)."""
+    if ex["entity_id"] not in states:
+        return {"ok": False, "why": "the example's device is no longer in Home Assistant (example out of date)", "stale": True}
+    got = find_switch(ex["said"], lookup_readings(ex["said"]), skip_label=ex["label"])
+    if not got:
+        return {"ok": False, "why": "offered nothing"}
+    if got.get("which"):
+        names = [o["entity_id"] for o in got["which"]]
+        return {"ok": ex["entity_id"] in names, "why": "asked which one" + ("" if ex["entity_id"] in names else ", and the right one was not a choice"),
+                "got": names, "asked_which": True}
+    eid = got["entity_id"]
+    if eid not in states:
+        return {"ok": False, "why": "picked a device that does not exist", "got": eid}
+    if got["service"] not in SWITCH_DOMAINS.get(eid.split(".")[0], ()):
+        return {"ok": False, "why": "picked an action that device does not have", "got": eid}
+    if eid != ex["entity_id"]:
+        return {"ok": False, "why": "picked the wrong device", "got": eid}
+    if got["words"] != ex["action"]:
+        return {"ok": False, "why": f"right device, but {got['words']} instead of {ex['action']}", "got": eid}
+    return {"ok": True, "got": eid}
+
+
+def check_examples(golden_only=False, batch=None):
+    """Job 2: real checks against Home Assistant's own list. A few each time; the whole set every few hours."""
+    exs = [e for e in _examples() if e["golden"]] if golden_only else _examples()
+    if not exs:
+        return {"ok": False, "why": "no checked examples yet"}
+    st = load(CHECKS, {"results": {}})
+    start = 0 if golden_only else int(st.get("next", 0)) % len(exs)
+    todo = exs if golden_only else (exs[start:] + exs[:start])[:batch or IDLE["checks"]["batch"]]
+    set_status(learning_now="Checking the golden set" if golden_only else "Checking his switch picks against Home Assistant")
+    states = {x["entity_id"]: x for x in all_states()}
+    IDLE_STATE["checking"] = True
+    passed = 0
+    try:
+        for ex in todo:
+            t0 = time.time()
+            try:
+                r = check_one(ex, states)
+            except Exception as e:
+                r = {"ok": False, "why": "check failed: " + str(e)[:80], "error": True}
+            r.update(at=stamp(), seconds=round(time.time() - t0, 1), said=ex["said"], expected=ex["entity_id"], golden=ex["golden"])
+            st["results"][ex["label"]] = r
+            passed += bool(r["ok"])
+            if not r["ok"] and not r.get("error"):
+                add_miss("check", ex["said"], expected=f"{ex['entity_id']} {ex['action']}", got=r.get("got"), why=r["why"],
+                         fix=f"{ex['entity_id']} {ex['action']}")
+    finally:
+        IDLE_STATE["checking"] = False
+    if not golden_only:
+        st["next"] = start + len(todo)
+        if st["next"] >= len(exs):
+            st["next"], st["full_pass_at"] = 0, stamp()
+    res = [v for k, v in st["results"].items() if k in {e["label"] for e in exs}] if golden_only else list(st["results"].values())
+    summary = {"checked": len(res), "passed": sum(1 for v in res if v["ok"]), "out_of_date": sum(1 for v in res if v.get("stale")),
+               "of": len(_examples()), "golden_passed": sum(1 for k, v in st["results"].items() if v.get("golden") and v["ok"]),
+               "golden_of": sum(1 for e in _examples() if e["golden"]), "full_pass_at": st.get("full_pass_at"), "at": stamp()}
+    st["summary"] = summary
+    save(CHECKS, st)
+    set_status(checks=summary)
+    log("checks", golden=golden_only, ran=len(todo), passed=passed)
+    return {"ok": True, "ran": len(todo), "passed": passed, "summary": summary}
+
+
+def quick_answer(text):
+    """Repeat status questions answered by code straight away (no brain, nothing made up)."""
+    if QUICK_BATTERY.search(text):
+        low = []
+        for x in all_states():
+            a = x.get("attributes") or {}
+            if a.get("device_class") == "battery" and a.get("unit_of_measurement") == "%":
+                v = number(x.get("state"))
+                if v is not None and v < LOW_BATTERY:
+                    low.append((v, a.get("friendly_name") or x["entity_id"]))
+        if not low:
+            return f"Good news, pal: no battery in the house is under {LOW_BATTERY}% right now."
+        low.sort()
+        return f"These batteries are under {LOW_BATTERY}% right now: " + ", ".join(f"{n} {v:g}%" for v, n in low[:12]) + "."
+    if QUICK_HOUSE.search(text):
+        r = (load(ROUNDUPS, []) or [None])[-1]
+        if r and now_uk() - datetime.fromisoformat(r["at"]) <= timedelta(hours=2):
+            return f"Here's my round-up from {r['at'][11:16]} UK time:\n{r['text']}"
+    return None
+
+
+def _idle_turn():
+    if options().get("idle_jobs") is False:
+        return 300
+    if time.time() - IDLE_STATE["last_job"] < IDLE_GAP:
+        return 30
+    s, now = load(STATUS, {}), now_uk()
+    due = []
+    for job in ("roundup", "checks"):
+        last = s.get("last_" + job)
+        if not last or now - datetime.fromisoformat(last) >= timedelta(minutes=IDLE[job]["every_min"]):
+            due.append(job)
+    if not due:
+        return 60   # nothing waiting: no brain work at all, the laptop's brain unloads by itself
+    chat = load(CHAT, [])
+    if time.time() - IDLE_STATE["chat_at"] < 300 or (chat and now - datetime.fromisoformat(chat[-1]["t"]) < timedelta(minutes=5)):
+        set_status(idle_paused="you were chatting")
+        return 60
+    place = brain_place()
+    laptop = place[0] == "laptop"
+    lap = laptop_status() if laptop else {}
+    if laptop and any(w in str(lap.get("doing") or "").lower() for w in IDLE_PAUSE_WORDS):
+        set_status(idle_paused="a test is running")
+        return 120
+    on_battery = laptop and (lap.get("power") or {}).get("plugged_in") is False   # his laptop addendum: no brain jobs on battery
+    _card_check(lap)
+    job = due[0]
+    if job == "checks" and (not laptop or on_battery):
+        set_status(last_checks=stamp(), idle_paused="checks wait for the laptop" + (" to be plugged in" if on_battery else ""))
+        return 60
+    set_status(**{"last_" + job: stamp()}, idle_paused=None)
+    if job == "roundup":
+        roundup(place if laptop and not on_battery else None)   # code alone writes it when the laptop is off or on battery
+    else:
+        check_examples()
+    IDLE_STATE["last_job"] = time.time()
+    set_status(learning_now="Resting until the next job")
+    return 30
+
+
+def _card_check(lap):
+    """His addendum: after an update the brain might fit less on the graphics card. Keep the best share seen; a drop of
+    more than 10 points goes into the next round-up (read from the laptop's own watch, like 'ollama ps')."""
+    loaded = ((lap.get("brain") or {}).get("loaded") or []) if lap.get("ok") else []
+    if not loaded:
+        return
+    now_pc, s = loaded[0].get("on_card_percent") or 0, load(STATUS, {})
+    best = max(s.get("brain_card_best") or 0, now_pc)
+    set_status(brain_card_best=best, brain_card_now=now_pc, brain_card_low=now_pc < best - 10)
+
+
+def idle_loop():
+    time.sleep(90)
+    while True:
+        try:
+            wait = _idle_turn()
+        except Exception as e:
+            log("idle_error", error=str(e)[:200])
+            wait = 120
+        time.sleep(wait)
 
 
 # ---------- Engine numbers (Michael 25 Dec 2026: "as much detail as I can, even CPU/memory") ----------
@@ -2075,6 +2392,14 @@ def chat_with_alf(text):
             save(CHAT, chat[-300:])
         log("chat", chars=len(text), offer_answer=True)
         return {"chat": chat[-60:]}
+    IDLE_STATE["chat_at"] = time.time()   # 0.12.0: idle jobs wait while he chats
+    quick = quick_answer(text)   # 0.12.0 (his addendum): repeat status questions answered by code, no brain
+    if quick:
+        chat.append({"who": "alf", "text": quick, "t": stamp(), "quick": True})
+        with LOCK:
+            save(CHAT, chat[-300:])
+        log("chat", chars=len(text), quick=True)
+        return {"chat": chat[-60:]}
     remembered = MEMORY.recall(text) or [n["text"] for n in load(NOTES, []) if n["status"] == "right"][-20:]
     latest = [f"- {i['name']}: {i.get('last_value')}{i.get('unit', '')} (at {str(i.get('last_checked') or '')[11:16]})"
               for i in load(LADDER, []) if i["area"] not in locked_areas() and i.get("last_value") is not None]
@@ -2095,6 +2420,10 @@ def chat_with_alf(text):
     past_part = ("\n\nClaude's house records that match his question (true; answer from them in plain words, keep their dates "
                  "exactly, add nothing; they tell what happened then, not how things are now; they say 'Michael', you say 'you'; "
                  "if they do not answer his question, say you don't know):\n" + history_lines(past)) if past else ""
+    if ROUNDUP_WORDS.search(text):
+        r = (load(ROUNDUPS, []) or [None])[-1]
+        if r:
+            found_part += f"\n\nYour own latest round-up, written at {r['at'][11:16]} UK time (true):\n{r['text']}"
     days, dlines = day_lines(text)   # 0.11.7 (his A): day logs found by date, never by the meaning search
     if dlines:
         found_part += ("\n\nFrom his own apps' day-by-day logs for " + ", ".join(f"{d:%A %d %B}" for d in days)
@@ -2107,7 +2436,7 @@ def chat_with_alf(text):
     sheet = character() if here[0] == "laptop" else ""   # 0.5.0: the full character only on the laptop's bigger brain (the small one mixed it up, 25 Dec tests)
     if sheet:
         # the character sheet goes first and never changes, so the brain can keep it ready between chats; the clock goes last
-        system = sheet + (
+        system = sheet + reference_sheet() + (
             "\n\nRULES FOR THIS CHAT: You never switch or change anything yourself and never say you did: when he asks you to switch something, the program offers it to him and does it only after his yes, and some things are never allowed. "
             "Never guess: if you do not know, say so and ask him. Only say what is written in the message: never make up details "
             "(for example about Milo or where anyone is). The readings are measurements, not settings. If something is not in the "
@@ -2160,7 +2489,7 @@ def chat_with_alf(text):
             log("switch_never", entity_id=want["entity_id"])
         else:   # 'ask' (and 'alone' still asks at this first step, his Q2 A)
             line["text"] = f"Shall I turn the {want['name']} {want['words']}? Say yes and I'll do it."
-            line["offer"] = dict(want, t=stamp())
+            line["offer"] = dict(want, t=stamp(), said=text)
             log("switch_offered", entity_id=want["entity_id"], service=want["service"])
     chat.append(line)
     with LOCK:
@@ -2638,6 +2967,12 @@ class Api(BaseHTTPRequestHandler):
             return self.reply(200, load(QUESTIONS, []))
         if path == "/api/engine":
             return self.reply(200, engine_report())
+        if path == "/api/roundups":   # 0.12.0
+            return self.reply(200, load(ROUNDUPS, [])[-24:])
+        if path == "/api/misses":
+            return self.reply(200, load(MISSES, []))
+        if path == "/api/checks":
+            return self.reply(200, load(CHECKS, {}))
         if path == "/api/patterns":
             return self.reply(200, count_patterns(24))
         if path == "/api/chat":
@@ -2816,4 +3151,5 @@ if __name__ == "__main__":
     threading.Thread(target=LIBRARY.refresh, daemon=True).start()
     threading.Thread(target=scheduler, daemon=True).start()
     threading.Thread(target=talk_loop, daemon=True).start()
+    threading.Thread(target=idle_loop, daemon=True).start()   # 0.12.0 grounded idle jobs
     ThreadingHTTPServer(("0.0.0.0", 8099), Api).serve_forever()

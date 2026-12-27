@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.12.0
+- Grounded idle jobs instead of self-study (Michael's plan, Q1 B, Q2 B, and his two addenda): a round-up every hour of new Home Assistant errors (from Claude's masked error watch), odd readings, devices that newly stopped answering and Alf's own failed jobs (the big kind overnight 23:00-07:00 UK); code gathers the facts, the brain only words them and must keep every number. Real checks of his 78 checked examples through the real switch picking, checked by code against Home Assistant's own devices and actions (6 every 30 minutes; golden set of 16). Real misses list with the right answer. Look only, time and word limits, 5-minute rest between jobs, one job at a time, never while he chats, during a test, on the mini PC or on battery. House reference sheet after the character sheet. Quick code answers for low batteries and "how's the house". Reading time logged to show prompt-cache hits. Fallback summary hours fixed (looks are every 15 minutes).
+
 ## 0.11.8
 - Laptop part for My Alf (Michael's A + A): the engine report now includes the laptop's own watch (fans, processor, graphics card, storage, power, busiest programs, brain, fan diary, last 24 hours), and Alf tells the laptop which job he is doing while its brain works, so the fan diary can say why the fan sped up.
 
