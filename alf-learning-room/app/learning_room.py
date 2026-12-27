@@ -52,7 +52,7 @@ MEMORY_DIR = os.path.join(DATA, "memory")
 NORMALS = os.path.join(DATA, "normals.json")   # 0.7.0: each reading's normal range for each hour of the day
 UNUSUAL = os.path.join(DATA, "unusual.json")   # 0.7.0: readings outside their normal range, and what Claude said about each
 APPS_DIR = os.path.join(DATA, "apps")   # facts from Michael's own My apps, sent in by Home Assistant every 15 min (his yes 25 Dec 2026)
-VERSION = "0.13.1"
+VERSION = "0.14.0"
 
 AREAS = {
     "day": "You and your day",
@@ -140,6 +140,7 @@ CHAIR_LOOKS = 2               # the chair zone on for 2 looks in a row (30 s apa
 TALK_BUSY = threading.Lock()
 
 LOCK = threading.Lock()
+HISTORY_LOCK = threading.Lock()   # 0.14.0: one history piece at a time (learning steps and the night jobs both read it)
 
 
 def now_uk():
@@ -1606,13 +1607,16 @@ def learning_step():
         return learn("step", focus)
     n = int(s.get("step_count", 0))
     set_status(step_count=n + 1)
-    if n % SWEEP_EVERY != SWEEP_EVERY - 1:    # 0.13.0 the history sweep (his E then A, 27 Dec 2026)
-        unit = history_unit()
-        if unit:
-            out = learn("step", unit["area"], history=unit)
-            if out.get("ok"):
-                sweep_advance()
-            return out
+    if n % SWEEP_EVERY != SWEEP_EVERY - 1 and HISTORY_LOCK.acquire(blocking=False):   # 0.13.0 the history sweep
+        try:                                   # (his E then A, 27 Dec 2026); the lock stops the night jobs reading the same piece
+            unit = history_unit()
+            if unit:
+                out = learn("step", unit["area"], history=unit)
+                if out.get("ok"):
+                    sweep_advance(unit["track"])
+                return out
+        finally:
+            HISTORY_LOCK.release()
     set_status(focus_count=turn + 1)
     return learn("step", focus)
 
@@ -1636,6 +1640,16 @@ SWEEP_FIXES, SWEEP_PAGES = 4, 3
 SWEEP_PLAIN_WORDS = {"plug", "power", "sensor", "temperature", "humidity", "room", "living", "kitchen", "bedroom", "toilet",
                      "hall", "the", "battery", "level", "and", "outside", "energy", "use", "left", "right", "main", "small",
                      "utility", "cupboard", "window", "front", "back", "drive", "end", "door", "flat", "today", "yesterday"}
+# 0.14.0 (his Q1 A + Q2 B, 27 Dec 2026): three tracks, each with its own bookmark. "numbers" = the useful number readings,
+# "onoff" = lights, presence (every zone on its own), TV, doors, heating and the rest, read from the long-term store
+# (InfluxDB, Alf's own look-only login), "later" = batteries and light levels, started only when the first two are up to
+# date ("learn it all, the useful ones first and batteries and light levels last").
+SWEEP_LATER_WORDS = ("battery", "light level")
+SWEEP_TRACKS = ("numbers", "onoff", "later")
+INFLUX = os.environ.get("ALF_INFLUX", "/config/influx.json")   # Alf's own look-only login (private, never in git)
+OFF_WORDS = {"off", "closed", "idle", "standby", "not_home", "disarmed", "paused", "false", "none", "no"}
+GONE_WORDS = {"unavailable", "unknown", ""}
+MANY_STATE_KINDS = ("alarm_control_panel", "sensor", "select", "input_select", "device_tracker", "person")
 DATE_FULL = re.compile(r"\b(\d{1,2}) (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]* (20\d\d)\b")
 
 
@@ -1648,33 +1662,77 @@ def _month_after(d):
     return datetime(d.year + (d.month == 12), d.month % 12 + 1, 1, tzinfo=UK)
 
 
-def sweep_chunks():
-    """The number readings that have hourly averages, grouped by area and name, SWEEP_CHUNK at a time."""
-    ladder = [i for i in load(LADDER, []) if i["area"] not in locked_areas() and i.get("value", "state") == "state"]
+def _later(i):
+    n = i["name"].lower()
+    return any(w in n for w in SWEEP_LATER_WORDS)
+
+
+def sweep_chunks(track="numbers"):
+    """The readings for one track, grouped by area and name, SWEEP_CHUNK at a time, and the first day it has."""
+    ladder = [i for i in load(LADDER, []) if i["area"] not in locked_areas() and (i.get("value", "state") == "state" or
+              (track == "onoff" and i.get("value") == "attr:hvac_action"))]   # heating: when it was actually heating
     ids = sorted({i["entity_id"] for i in ladder})
-    stats = HA.get_hourly(ids, 0, start=datetime(2020, 1, 1, tzinfo=UK), period="month")
-    have = {k for k, v in stats.items() if v}
-    first = min((v[0]["start"] for v in stats.values() if v), default=None)
+    if track == "onoff":
+        have, first = influx_have(ids), None
+        if have:
+            first = min(have.values())
+        have = set(have)
+        stats_have = {k for k, v in HA.get_hourly(ids, 0, start=datetime(2020, 1, 1, tzinfo=UK), period="month").items() if v}
+        have -= stats_have                    # number readings are read from the hourly averages instead
+    else:
+        stats = HA.get_hourly(ids, 0, start=datetime(2020, 1, 1, tzinfo=UK), period="month")
+        have = {k for k, v in stats.items() if v and (_later({"name": next(i["name"] for i in ladder if i["entity_id"] == k)})
+                                                       == (track == "later"))}
+        starts = [v[0]["start"] for k, v in stats.items() if v and k in have]
+        first = datetime.fromtimestamp(min(starts) / 1000, UK) if starts else None
     items, seen = [], set()
     for i in sorted(ladder, key=lambda i: (i["area"], i["name"])):
         if i["entity_id"] in have and i["entity_id"] not in seen:
             seen.add(i["entity_id"])
             items.append({"entity_id": i["entity_id"], "name": i["name"], "area": i["area"], "unit": i.get("unit", "")})
     chunks = [items[n:n + SWEEP_CHUNK] for n in range(0, len(items), SWEEP_CHUNK)]
-    return chunks, (datetime.fromtimestamp(first / 1000, UK) if first else None)
+    return chunks, first
 
 
-def sweep_state():
+def _new_track(track):
+    chunks, first = sweep_chunks(track)
+    if not first or not chunks:
+        return None
+    return {"started": stamp(), "first": first.date().isoformat(), "week": _monday(first).isoformat(),
+            "month": datetime(first.year, first.month, 1, tzinfo=UK).isoformat(), "chunk": 0, "chunks": chunks,
+            "done": 0, "caught_up": None}
+
+
+def sweep_all():
+    """All three tracks (0.14.0). The 0.13.0 bookmark becomes the 'numbers' track; that week starts again from part 1
+    because batteries and light levels moved to the 'later' track."""
     sw = load(SWEEP, {})
-    if not sw.get("week"):
-        chunks, first = sweep_chunks()
-        if not first or not chunks:
-            return None
-        sw = {"started": stamp(), "first": first.date().isoformat(), "week": _monday(first).isoformat(),
-              "month": datetime(first.year, first.month, 1, tzinfo=UK).isoformat(), "chunk": 0, "chunks": chunks,
-              "done": 0, "caught_up": None}
+    if sw.get("week"):
+        old = dict(sw, chunk=0)
+        try:
+            old["chunks"] = sweep_chunks("numbers")[0] or old["chunks"]
+        except Exception as e:
+            log("sweep_failed", error=str(e)[:200])
+        sw = {"v": 2, "turn": 0, "tracks": {"numbers": old}}
         save(SWEEP, sw)
+    sw.setdefault("v", 2)
+    sw.setdefault("tracks", {})
+    for track in SWEEP_TRACKS:
+        if not sw["tracks"].get(track) and not sw.get("tried_" + track) == stamp()[:13]:
+            try:
+                made = _new_track(track)
+            except Exception as e:
+                log("sweep_failed", track=track, error=str(e)[:200])
+                made = None
+            sw["tried_" + track] = stamp()[:13]    # an empty track is tried again once an hour
+            if made:
+                sw["tracks"][track] = made
+            save(SWEEP, sw)
     return sw
+
+
+def sweep_state(track="numbers"):
+    return (sweep_all().get("tracks") or {}).get(track)
 
 
 def sweep_next(sw):
@@ -1690,13 +1748,213 @@ def sweep_next(sw):
 
 
 def sweep_total(sw):
-    """Steps still to go before Alf is up to date (for the status line)."""
+    """Steps still to go before one track is up to date (for the status line)."""
     now, per = now_uk(), max(1, len(sw.get("chunks") or []))
     weeks = max(0, int((now - datetime.fromisoformat(sw["week"])).days // 7))
     months, mo = 0, datetime.fromisoformat(sw["month"])
     while _month_after(mo) <= now:
         months, mo = months + 1, _month_after(mo)
     return max(0, (weeks + months) * per - int(sw.get("chunk", 0)))
+
+
+# ---------- 0.14.0 The long-term store (InfluxDB): exact on/off times, Alf's own look-only login ----------
+def influx_query(q):
+    c = load(INFLUX, {})
+    if not c.get("password"):
+        raise RuntimeError("no long-term store login")
+    p = {"u": c["username"], "p": c["password"], "db": c.get("database", "home_assistant"), "epoch": "s", "q": q}
+    url = f"http://{c.get('host', 'a0d7b954-influxdb')}:{c.get('port', 8086)}/query?" + urllib.parse.urlencode(p)
+    with urllib.request.urlopen(url, timeout=120) as r:
+        res = json.load(r)["results"][0]
+    if res.get("error"):
+        raise RuntimeError(res["error"][:150])
+    return res.get("series") or []
+
+
+def _ident(e):
+    return '"' + e.replace('"', '') + '"'
+
+
+def influx_have(ids):
+    """{entity_id: first time it has an on/off state} for the watched devices the long-term store keeps."""
+    names = {v[0] for s in influx_query("SHOW MEASUREMENTS") for v in s["values"]}
+    out = {}
+    for e in ids:
+        if e not in names:
+            continue
+        s = influx_query(f"SELECT first(state) FROM {_ident(e)}")
+        if s and s[0]["values"]:
+            out[e] = datetime.fromtimestamp(s[0]["values"][0][0], UK)
+    return out
+
+
+def _state_word(e, state, action):
+    """What one recorded state means: 'on', 'off', 'gone' (dropped out) or, for many-state things, the state itself."""
+    st = str(state or "").strip()
+    if st.lower() in GONE_WORDS:
+        return "gone"
+    dom = e.split(".")[0]
+    if dom in MANY_STATE_KINDS:
+        return st.replace("_", " ")
+    if dom == "climate" and action is not None:
+        a = str(action).lower()
+        return "on" if a in ("heating", "cooling", "drying", "fan") else "off"
+    if dom == "media_player":
+        return "off" if st.lower() in ("off", "standby") else "on"
+    return "off" if st.lower() in OFF_WORDS else "on"
+
+
+def influx_runs(e, start, end):
+    """[(from, to, word)] for one device between start and end: what it was doing and when, the state it was in at
+    the start included. Repeats (the store also saves a line when only a detail changes) are joined up."""
+    fields = "state, hvac_action_str" if e.startswith("climate.") else "state"
+    before = influx_query(f"SELECT last(state) FROM {_ident(e)} WHERE time < {int(start.timestamp())}s")
+    rows = []
+    for s in influx_query(f"SELECT {fields} FROM {_ident(e)} WHERE time >= {int(start.timestamp())}s AND "
+                          f"time < {int(end.timestamp())}s"):
+        cols = s["columns"]
+        for v in s["values"]:
+            r = dict(zip(cols, v))
+            rows.append((r["time"], _state_word(e, r.get("state"), r.get("hvac_action_str") if "hvac_action_str" in r else None)))
+    if e.startswith("climate.") and before:
+        b = influx_query(f"SELECT last(state), last(hvac_action_str) FROM {_ident(e)} WHERE time < {int(start.timestamp())}s")
+        first_word = _state_word(e, b[0]["values"][0][1], b[0]["values"][0][2]) if b else None
+    else:
+        first_word = _state_word(e, before[0]["values"][0][1], None) if before else None
+    runs, cur, since = [], first_word, start
+    for ts, word in sorted(rows):
+        t = datetime.fromtimestamp(ts, UK)
+        if word == cur:
+            continue
+        if cur is not None and t > since:
+            runs.append((since, t, cur))
+        cur, since = word, t
+    if cur is not None:
+        runs.append((since, min(end, now_uk()), cur))
+    return runs
+
+
+def _dur(sec):
+    m = int(round(sec / 60))
+    return f"{m // 60}h {m % 60}m" if m >= 60 else f"{m}m"
+
+
+def _day_split(runs):
+    """Cuts runs at midnight (UK) so each day stands on its own."""
+    out = {}
+    for a, b, w in runs:
+        while a < b:
+            nxt = datetime(a.year, a.month, a.day, tzinfo=UK) + timedelta(days=1)
+            c = min(b, nxt)
+            out.setdefault(a.date(), []).append((a, c, w))
+            a = c
+    return out
+
+
+def _median_time(ts):
+    if not ts:
+        return None
+    m = sorted(t.hour * 60 + t.minute for t in ts)[len(ts) // 2]
+    return f"{m // 60:02d}:{m % 60:02d}"
+
+
+def onoff_week_lines(chunk, start, end):
+    lines = []
+    for i in chunk:
+        e = i["entity_id"]
+        runs = influx_runs(e, start, end)
+        if not runs:
+            continue
+        days = _day_split(runs)
+        gone = [r for r in runs if r[2] == "gone"]
+        many = e.split(".")[0] in MANY_STATE_KINDS
+        words = {r[2] for r in runs if r[2] != "gone"}
+        if len(words) == 1 and not gone:
+            lines.append(f"{i['name']}: stayed {words.pop()} " + ("all week." if len(days) >= 7 else
+                         f"the whole time it has records this week ({len(days)} day{'s' if len(days) != 1 else ''})."))
+            continue
+        parts, firsts, lasts = [], [], []
+        for d, rs in sorted(days.items()):
+            if many:
+                tot = {}
+                for a, b, w in rs:
+                    if w != "gone":
+                        tot[w] = tot.get(w, 0) + (b - a).total_seconds()
+                top = sorted(tot.items(), key=lambda x: -x[1])[:3]
+                parts.append(f"{d:%a %-d %b} " + ", ".join(f"{w} {_dur(s)}" for w, s in top))
+                continue
+            on = [(a, b) for a, b, w in rs if w == "on"]
+            starts = [a for a, b, w in rs if w == "on" and a > datetime(d.year, d.month, d.day, tzinfo=UK)]
+            if not on:
+                parts.append(f"{d:%a %-d %b} off all day")
+                continue
+            total = sum((b - a).total_seconds() for a, b in on)
+            if total >= 86340:
+                parts.append(f"{d:%a %-d %b} on all day")
+                continue
+            ends = [b for a, b in on if b < datetime(d.year, d.month, d.day, tzinfo=UK) + timedelta(days=1) - timedelta(seconds=60)]
+            if starts:
+                firsts.append(starts[0])
+            if ends:
+                lasts.append(ends[-1])
+            parts.append(f"{d:%a %-d %b} on {len(starts)} time{'s' if len(starts) != 1 else ''}, {_dur(total)} in all"
+                         + (f", first on {starts[0]:%H:%M}" if starts else "") + (f", last off {ends[-1]:%H:%M}" if ends else ""))
+        line = f"{i['name']}: " + "; ".join(parts) + "."
+        if firsts or lasts:
+            line += " Across the week it usually" + (f" first came on about {_median_time(firsts)}" if firsts else "") + \
+                    (" and" if firsts and lasts else "") + (f" last went off about {_median_time(lasts)}" if lasts else "") + "."
+        if gone:
+            line += f" It dropped out of Home Assistant {len(gone)} time{'s' if len(gone) != 1 else ''} ({_dur(sum((b - a).total_seconds() for a, b, _ in gone))} in all)."
+        lines.append(line)
+    return lines
+
+
+def onoff_month_lines(chunk, start, end):
+    prev = datetime(start.year - (start.month == 1), (start.month - 2) % 12 + 1, 1, tzinfo=UK)
+    lines = []
+    for i in chunk:
+        e = i["entity_id"]
+        runs = influx_runs(e, prev, end)
+        days = _day_split(runs)
+        this = {d: rs for d, rs in days.items() if d >= start.date()}
+        before = {d: rs for d, rs in days.items() if d < start.date()}
+        if len(this) < 7:
+            continue
+        words = {w for rs in this.values() for a, b, w in rs}
+        if len(words) == 1:
+            lines.append(f"{i['name']} in {start:%B %Y}: stayed {words.pop()} all month.")
+            continue
+        many = e.split(".")[0] in MANY_STATE_KINDS
+        def per_day(group, word=None):
+            tot = {}
+            for rs in group.values():
+                for a, b, w in rs:
+                    if w != "gone":
+                        tot[w] = tot.get(w, 0) + (b - a).total_seconds()
+            return {w: s / max(1, len(group)) for w, s in tot.items()}
+        if many:
+            avg = sorted(per_day(this).items(), key=lambda x: -x[1])[:3]
+            line = f"{i['name']} in {start:%B %Y}: on an average day " + ", ".join(f"{w} {_dur(s)}" for w, s in avg) + "."
+            if len(before) >= 7:
+                old = sorted(per_day(before).items(), key=lambda x: -x[1])[:3]
+                line += f" In {prev:%B}: " + ", ".join(f"{w} {_dur(s)}" for w, s in old) + "."
+            lines.append(line)
+            continue
+        weeks = {}
+        for d, rs in this.items():
+            on = sum((b - a).total_seconds() for a, b, w in rs if w == "on")
+            times = sum(1 for a, b, w in rs if w == "on" and a > datetime(d.year, d.month, d.day, tzinfo=UK))
+            weeks.setdefault(_monday(datetime(d.year, d.month, d.day, tzinfo=UK)).date(), []).append((on, times))
+        wk = ", ".join(f"week of {d:%-d %b} {_dur(sum(x[0] for x in v) / len(v))} a day ({sum(x[1] for x in v) / len(v):.0f} times)"
+                       for d, v in sorted(weeks.items()))
+        line = f"{i['name']} in {start:%B %Y}: on {_dur(per_day(this).get('on', 0))} on an average day; weekly: {wk}."
+        if len(before) >= 7:
+            line += f" In {prev:%B} it was on {_dur(per_day(before).get('on', 0))} on an average day."
+        gone = sum(1 for rs in this.values() for a, b, w in rs if w == "gone")
+        if gone:
+            line += f" It dropped out {gone} time{'s' if gone != 1 else ''} this month."
+        lines.append(line)
+    return lines
 
 
 def _hour_word(h):
@@ -1809,41 +2067,37 @@ def sweep_pages(chunk):
     return out[:SWEEP_PAGES]
 
 
-def history_unit():
-    """The next piece of the full history for a learning step, or None when Alf is up to date."""
-    try:
-        sw = sweep_state()
-    except Exception as e:
-        log("sweep_failed", error=str(e)[:200])
-        return None
-    if not sw:
-        return None
+def _track_unit(track, sw, allsw):
+    """The next piece of one track, or None when that track is up to date (bookmarks of empty pieces move on)."""
     for _ in range(40):                       # skip pieces with no readings (a device added later) without a brain call
         nxt = sweep_next(sw)
         if not nxt:
             if not sw.get("caught_up"):
                 sw["caught_up"] = stamp()
-                save(SWEEP, sw)
-                log("sweep_caught_up", done=sw.get("done", 0))
-            set_status(history_sweep={"done": sw.get("done", 0), "left": 0, "caught_up": sw["caught_up"],
-                                      "from": sw.get("first"), "now": "Up to date: reads each new week and month as it ends"})
+                save(SWEEP, allsw)
+                log("sweep_caught_up", track=track, done=sw.get("done", 0))
             return None
         kind, start, end = nxt
         if int(sw.get("chunk", 0)) == 0:        # a new stretch: pick up readings added since
             try:
-                sw["chunks"] = sweep_chunks()[0] or sw["chunks"]
+                sw["chunks"] = sweep_chunks(track)[0] or sw["chunks"]
             except Exception as e:
-                log("sweep_failed", error=str(e)[:200])
+                log("sweep_failed", track=track, error=str(e)[:200])
         chunks = sw["chunks"]
         k = int(sw.get("chunk", 0)) % max(1, len(chunks))
         chunk = chunks[k]
+        if track == "onoff":
+            make = onoff_week_lines if kind == "week" else onoff_month_lines
+        else:
+            make = sweep_week_lines if kind == "week" else sweep_month_lines
         try:
-            lines = (sweep_week_lines if kind == "week" else sweep_month_lines)(chunk, start, end)
+            lines = make(chunk, start, end)
         except Exception as e:
-            log("sweep_failed", error=str(e)[:200])
+            log("sweep_failed", track=track, error=str(e)[:200])
             return None
         span = (f"week of {start:%a %-d %b %Y}" if kind == "week" else f"{start:%B %Y}")
-        label = f"{span}, part {k + 1} of {len(chunks)}"
+        label = f"{span}, part {k + 1} of {len(chunks)}" + (" (on and off)" if track == "onoff" else
+                                                             " (batteries and light levels)" if track == "later" else "")
         if lines:
             area = max({i["area"] for i in chunk}, key=lambda a: sum(1 for i in chunk if i["area"] == a))
             extra = ""
@@ -1856,33 +2110,83 @@ def history_unit():
                 pages = []
             if pages:
                 extra += "What Claude's notes say about these devices:\n" + "\n".join(pages) + "\n\n"
-            header = ((f"Facts worked out by code from Home Assistant's hourly averages for the {span} (UK time). A time means "
-                       "'during that hour'; a low or high is the lowest or highest reading in that hour. Use the numbers as they "
-                       "are. Look for what happens again and again across the days of this week:\n") if kind == "week" else
-                      (f"Facts worked out by code from Home Assistant's daily averages for {span} (UK time). Use the numbers as "
-                       "they are. Look for longer patterns: how this month differs from the month before and from week to week:\n"))
-            set_status(history_sweep={"done": sw.get("done", 0), "left": sweep_total(sw), "caught_up": None,
-                                      "from": sw.get("first"), "now": f"Reading the {label}"})
-            return {"lines": lines, "header": header, "extra": extra, "key": f"{kind}-{start.date().isoformat()}",
-                    "label": label, "area": area, "kind": kind}
-        sweep_advance(sw)
+            if track == "onoff":
+                header = ((f"Facts worked out by code from the exact times each device changed, kept in the long-term store, for "
+                           f"the {span} (UK time). 'On' means on, open, someone there, playing or heating; 'dropped out' means "
+                           "Home Assistant could not reach it. Use the numbers and times as they are. Look for what happens "
+                           "again and again across the days of this week:\n") if kind == "week" else
+                          (f"Facts worked out by code from the exact times each device changed, for {span} (UK time). Use the "
+                           "numbers as they are. Look for longer patterns: how this month differs from the month before and "
+                           "from week to week:\n"))
+            else:
+                header = ((f"Facts worked out by code from Home Assistant's hourly averages for the {span} (UK time). A time means "
+                           "'during that hour'; a low or high is the lowest or highest reading in that hour. Use the numbers as they "
+                           "are. Look for what happens again and again across the days of this week:\n") if kind == "week" else
+                          (f"Facts worked out by code from Home Assistant's daily averages for {span} (UK time). Use the numbers as "
+                           "they are. Look for longer patterns: how this month differs from the month before and from week to week:\n"))
+            return {"lines": lines, "header": header, "extra": extra, "key": f"{kind}-{start.date().isoformat()}",   # same week = same "day", whichever track
+                    "label": label, "area": area, "kind": kind, "track": track}
+        _advance(sw)
+        save(SWEEP, allsw)
     return None
 
 
-def sweep_advance(sw=None):
-    """Moves the bookmark on by one piece (only after the brain answered, so a failed step is tried again)."""
+def history_unit():
+    """The next piece of the full history for a learning step, or None when Alf is up to date. The useful number
+    readings and the on/off devices take turns; batteries and light levels only start once both are up to date
+    (his Q1 A, 27 Dec 2026), and after that all three take turns with each new week and month."""
+    try:
+        allsw = sweep_all()
+    except Exception as e:
+        log("sweep_failed", error=str(e)[:200])
+        return None
+    tracks = allsw.get("tracks") or {}
+    if not tracks:
+        return None
+    first_done = all(tracks.get(t, {}).get("caught_up") or t not in tracks for t in ("numbers", "onoff"))
+    order = [t for t in SWEEP_TRACKS if t in tracks and (t != "later" or first_done)]
+    turn = int(allsw.get("turn", 0))
+    unit = None
+    for n in range(len(order)):
+        track = order[(turn + n) % len(order)]
+        unit = _track_unit(track, tracks[track], allsw)
+        if unit:
+            allsw["turn"] = (turn + n + 1) % max(1, len(order))
+            save(SWEEP, allsw)
+            break
+    done = sum(int(s.get("done", 0)) for s in tracks.values())
+    left = sum(sweep_total(s) for t, s in tracks.items())
+    first = min((s.get("first") for s in tracks.values() if s.get("first")), default=None)
+    if unit:
+        set_status(history_sweep={"done": done, "left": left, "caught_up": None, "from": first,
+                                  "now": f"Reading the {unit['label']}"})
+    else:
+        last = max((s.get("caught_up") or "" for s in tracks.values()), default="") or stamp()
+        set_status(history_sweep={"done": done, "left": 0, "caught_up": last, "from": first,
+                                  "now": "Up to date: reads each new week and month as it ends"})
+    return unit
+
+
+def _advance(sw):
+    nxt = sweep_next(sw)
+    if not nxt:
+        return
+    kind, start, end = nxt
+    sw["chunk"] = int(sw.get("chunk", 0)) + 1
+    sw["done"] = int(sw.get("done", 0)) + 1
+    if sw["chunk"] >= len(sw.get("chunks") or []):
+        sw["chunk"] = 0
+        sw["week" if kind == "week" else "month"] = end.isoformat()
+
+
+def sweep_advance(track="numbers"):
+    """Moves one track's bookmark on by one piece (only after the brain answered, so a failed step is tried again)."""
     with LOCK:
-        sw = sw or load(SWEEP, {})
-        nxt = sweep_next(sw)
-        if not nxt:
-            return
-        kind, start, end = nxt
-        sw["chunk"] = int(sw.get("chunk", 0)) + 1
-        sw["done"] = int(sw.get("done", 0)) + 1
-        if sw["chunk"] >= len(sw.get("chunks") or []):
-            sw["chunk"] = 0
-            sw["week" if kind == "week" else "month"] = end.isoformat()
-        save(SWEEP, sw)
+        allsw = load(SWEEP, {})
+        sw = (allsw.get("tracks") or {}).get(track)
+        if sw:
+            _advance(sw)
+            save(SWEEP, allsw)
 
 
 def learn(kind="night", focus=None, history=None):
@@ -2859,7 +3163,9 @@ PROFILES = {"fast": {"limit": 220, "timeout": 90, "temp": 0.2},     # short word
             "heavy": {"limit": 700, "timeout": 300, "temp": 0.2}}   # big round-ups, briefings, rule ideas
 # num_ctx stays 8192 for both: changing it makes the laptop load the brain again (slower, not faster)
 BUSY_GAP = 15                  # seconds between jobs while he is asleep (day: IDLE_GAP, 5 minutes)
-BUSY_JOBS = ["checks_more", "variants", "readings", "practise", "step"]
+BUSY_JOBS = ["history", "checks_more", "history", "variants", "history", "readings", "history", "practise", "step"]
+# 0.14.0 (Michael 27 Dec 2026: "Surely it's better to go a lot faster at night?"): while he sleeps, 4 jobs in 9 read the
+# house history back to back (they were only every 15 minutes at night); the heat guard still keeps the laptop cool.
 BUSY_STATE = {"turn": 0, "since": None, "brain_s": 0.0, "jobs": 0, "day": None}
 # His Q3 A (27 Dec 2026 ~01:05 UK): "All day at a gentle pace, stopping at once when you talk to him so his answers stay
 # fast". Day jobs are the short ones only (a few seconds each, so his chat never waits long behind one), a minute apart,
@@ -3106,7 +3412,7 @@ def busy_turn(place, day=False):
         BUSY_STATE.update(since=stamp(), brain_s=0.0, jobs=0, day=day)
     set_status(learning_now=("Learning while you're up: " if day else "Busy while you sleep: ") + {"checks_more": "checking more of your commands",
                "variants": "trying your commands in other words", "readings": "checking I read your devices right",
-               "practise": "practising my misses", "step": "a learning step"}[job])
+               "practise": "practising my misses", "step": "a learning step", "history": "reading the house history"}[job])
     if job == "checks_more":
         _brain_secs(check_examples, batch=DAY_BATCH if day else 12)
     elif job == "variants":
@@ -3115,6 +3421,19 @@ def busy_turn(place, day=False):
         _brain_secs(reading_checks, place, *([2] if day else []))
     elif job == "practise":
         _brain_secs(practise_misses)
+    elif job == "history" and HISTORY_LOCK.acquire(blocking=False):
+        try:
+            unit = history_unit()
+            if unit:
+                out = _brain_secs(learn, "step", unit["area"], history=unit)
+                if (out or {}).get("ok"):
+                    sweep_advance(unit["track"])
+            else:                              # history all read: a usual learning step instead
+                _brain_secs(learn, "step", FOCUS_ORDER[BUSY_STATE["turn"] % len(FOCUS_ORDER)])
+        finally:
+            HISTORY_LOCK.release()
+    elif job == "history":
+        pass                                   # the daytime step is reading the history right now
     else:
         _brain_secs(learn, "step", FOCUS_ORDER[BUSY_STATE["turn"] % len(FOCUS_ORDER)])
     up = max(1.0, (now_uk() - datetime.fromisoformat(BUSY_STATE["since"])).total_seconds())
