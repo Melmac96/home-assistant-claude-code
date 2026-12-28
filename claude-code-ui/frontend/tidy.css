@@ -183,7 +183,7 @@ body.mc-many #input-form .composer{border-color:var(--mc-target)}
    so everything he reads from Claude is one size. (zoom scales the text and its box together.) Not on the TV. */
 html:not(.haai-tv) .chat-scroll .h2-card,
 html:not(.haai-tv) .chat-scroll .reply-foot,
-html:not(.haai-tv) .chat-scroll .reply-chips,
+html:not(.haai-tv) .chat-scroll .reply-chips { zoom: var(--reply-ts, 1); }   /* my209: my207 took away this rule's ending, so the star and speaker boxes sat over the words */
 /* my207 (Michael 28 Dec): the tapped working bar panel stays the bar's own 13px size, so it no longer follows the slider */
 /* my139 (Michael 21 Nov): the typing box stays the same size whatever the text size is */
 

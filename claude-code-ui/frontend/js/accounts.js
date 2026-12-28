@@ -18,13 +18,13 @@ const label = document.getElementById('account-label');
 const cancelBtn = document.getElementById('login-cancel');
 
 // Header shows a short name; the full email is in Settings > Accounts.
-const SHORT = { 'thereades@gmail.com': 'Main', 'thereades.uk@gmail.com': '2nd', 'rf.mike1969@gmail.com': '3rd', 'readerufus@gmail.com': '4th', 'rufusreade1969@gmail.com': '5th', 'rf.mike@gmail.com': 'Going' };
+const SHORT = { 'thereades@gmail.com': 'Main', 'rf.mike1969@gmail.com': '2nd', 'thereades.uk@gmail.com': 'thereades.uk', 'readerufus@gmail.com': 'readerufus', 'rufusreade1969@gmail.com': 'rufusreade1969', 'rf.mike@gmail.com': 'rf.mike' };
 // my19: paid accounts listed Main first, with a white PAID line under a grey email.
-const PAID = { 'thereades@gmail.com': 'PAID - Main Claude Pro Account', 'thereades.uk@gmail.com': 'PAID - 2nd Claude Pro Account', 'rf.mike1969@gmail.com': 'PAID - 3rd Claude Pro Account', 'readerufus@gmail.com': 'PAID - 4th Claude Pro Account', 'rufusreade1969@gmail.com': 'PAID - 5th Claude Pro Account', 'rf.mike@gmail.com': 'GOING - old 3rd Claude Pro Account' };
-const ORDER = ['thereades@gmail.com', 'thereades.uk@gmail.com', 'rf.mike1969@gmail.com', 'readerufus@gmail.com', 'rufusreade1969@gmail.com', 'rf.mike@gmail.com'];
+const PAID = { 'thereades@gmail.com': 'PAID - Main Claude Pro Account', 'rf.mike1969@gmail.com': 'PAID - 2nd Claude Pro Account', 'thereades.uk@gmail.com': 'Stopped - Claude Pro ended', 'readerufus@gmail.com': 'Stopped - Claude Pro ended', 'rufusreade1969@gmail.com': 'Stopped - Claude Pro ended', 'rf.mike@gmail.com': 'Stopped - Claude Pro ended' };   // my209 (Michael 28 Dec 2026, his C + Q1 A): Main, 2nd (rf.mike1969), the stopped ones by email name
+const ORDER = ['thereades@gmail.com', 'rf.mike1969@gmail.com', 'thereades.uk@gmail.com', 'readerufus@gmail.com', 'rufusreade1969@gmail.com', 'rf.mike@gmail.com'];
 const rank = (e) => { const i = ORDER.indexOf(String(e).toLowerCase()); return i < 0 ? 99 : i; };
 // my203 (Michael 19 Dec 2026, his Q3 C: 'As A but just put this - Paid on 3rd'): the day each account's monthly payment goes out, a small grey line under the email.
-const PAYDAY = { 'thereades@gmail.com': '3rd', 'thereades.uk@gmail.com': '28th', 'rf.mike1969@gmail.com': '2nd', 'readerufus@gmail.com': '20th', 'rufusreade1969@gmail.com': '23rd' };
+const PAYDAY = { 'thereades@gmail.com': '3rd', 'rf.mike1969@gmail.com': '2nd' };   // my209: the stopped accounts pay nothing now
 export const shortName = (email) => SHORT[String(email).toLowerCase()] || String(email).split('@')[0];   // my78: also used by the chat tabs
 
 // my115: says whether it went; with no link he is told and the button is not left greyed out

@@ -17,7 +17,7 @@ if (q) { try { localStorage.setItem('haai-tvlayout', q[1]); } catch { /* ignore 
 const forced = (() => { try { return localStorage.getItem('haai-tvlayout'); } catch { return null; } })();
 const isTv = forced === '1' || (forced !== '0' && /Android ?TV|SHIELD|AFT[A-Z]|BRAVIA|Google ?TV/i.test(navigator.userAgent));
 
-const SHORT = { 'thereades@gmail.com': 'Main', 'thereades.uk@gmail.com': '2nd', 'rf.mike1969@gmail.com': '3rd', 'readerufus@gmail.com': '4th', 'rufusreade1969@gmail.com': '5th', 'rf.mike@gmail.com': 'Going' };
+const SHORT = { 'thereades@gmail.com': 'Main', 'rf.mike1969@gmail.com': '2nd', 'thereades.uk@gmail.com': 'thereades.uk', 'readerufus@gmail.com': 'readerufus', 'rufusreade1969@gmail.com': 'rufusreade1969', 'rf.mike@gmail.com': 'rf.mike' };
 const ORDER = ['thereades@gmail.com', 'thereades.uk@gmail.com', 'rf.mike1969@gmail.com', 'readerufus@gmail.com', 'rufusreade1969@gmail.com', 'rf.mike@gmail.com'];
 
 if (isTv) {

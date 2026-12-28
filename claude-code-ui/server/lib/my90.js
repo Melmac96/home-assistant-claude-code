@@ -240,7 +240,7 @@ export function chooseAccount(saved, exclude = new Set(), current = null, opts =
   return open[0].a;
 }
 
-const SHORT_NAME = { 'thereades.uk@gmail.com': '2nd', 'rf.mike1969@gmail.com': '3rd', 'readerufus@gmail.com': '4th', 'rufusreade1969@gmail.com': '5th' };   // as on the Accounts page
+const SHORT_NAME = { 'rf.mike1969@gmail.com': '2nd', 'thereades.uk@gmail.com': 'thereades.uk', 'readerufus@gmail.com': 'readerufus', 'rufusreade1969@gmail.com': 'rufusreade1969' };   // my209   // as on the Accounts page
 /** my188: when the first of the other 4 accounts can be used again: { email, at (ms) }, or null when unknown. */
 export function soonestBack(saved, q = readJson(QUOTA) || {}) {
   const rested = restedMap(), now = Date.now();

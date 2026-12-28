@@ -438,7 +438,7 @@ function lockWin() {
 const pick = mk('div', 'sessions-panel mc-menu win-pick hidden'); pick.id = 'win-pick';
 document.getElementById('app').append(pick);
 let pickOpen = null;   // 'open' = this window has no chat yet, 'change' = changing its account
-const RANK = ['Main', '2nd', '3rd', '4th', '5th'];
+const RANK = ['Main', '2nd', 'thereades.uk', 'readerufus', 'rufusreade1969', 'rf.mike'];   // my209
 const rankOf = (e) => { const i = RANK.indexOf(shortName(e)); return i < 0 ? 9 : i; };
 const pct = (v) => (v == null ? 'not known' : `${v}%`);
 function hidePick() { pick.classList.add('hidden'); pickOpen = null; }
