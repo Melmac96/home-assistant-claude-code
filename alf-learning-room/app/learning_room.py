@@ -4004,6 +4004,27 @@ def exam_answer(text):
     return {"answer": answer[:2000], "seconds": round(time.time() - t0, 1), "brain": here[0], "model": here[2],
             "library_used": len(books), "history_used": len(past), "readings_found": len(looked)}
 
+def council_answer(question, task=""):
+    """0.16.1 (Michael 28 Dec 2026, My Alf Chat 4, his Q1 B): Alf's part in a group Discuss or Consensus round.
+    The first answer goes through the same prompt as a real chat (empty chat); a review or the final combined answer
+    gets the others' answers in 'task'. Nothing is saved to his My Alf chat, nothing is offered or switched, no facts taken."""
+    question = str(question or "").strip()[:1000]
+    task = str(task or "").strip()[:9000]
+    if not question:
+        return {"error": "nothing to ask"}
+    t0 = time.time()
+    system, prompt, here, looked, past, books = chat_prompt(question, [{"who": "michael", "text": question, "t": stamp()}])
+    if task:
+        prompt = (prompt.rsplit("\n\nMichael: ", 1)[0] + "\n\nMichael asked: " + question
+                  + "\n\n" + task + "\nAlf:")
+    try:
+        answer = clean_marks(stop_repeats(drop_choice_list(answer_plain(prompt, system, here))))
+    except Exception as e:
+        return {"error": "the brain did not answer: " + str(e)[:120]}
+    log("council", chars=len(question) + len(task), final=bool(task))
+    return {"answer": answer[:3000], "seconds": round(time.time() - t0, 1)}
+
+
 def chat_with_alf(text):
     text = str(text or "").strip()[:1000]
     if not text:
@@ -4705,6 +4726,8 @@ class Api(BaseHTTPRequestHandler):
             return self.reply(202, {"started": "look"})
         if path == "/api/chat":
             return self.reply(200, chat_with_alf(data.get("text")))
+        if path == "/api/council":   # 0.16.1: My Alf Chat 4 group rounds, nothing saved or switched
+            return self.reply(200, council_answer(data.get("question"), data.get("task")))
         if path == "/api/exam":   # 0.15.0: the weekly Brain test, only from Claude Code
             if not from_claude(self.client_address[0]):
                 return self.reply(403, {"error": "only Claude Code can run the test"})
