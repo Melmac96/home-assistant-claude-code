@@ -394,3 +394,5 @@ body.win-empty #messages,body.win-empty #input-form,body.win-empty .h6-bar,body.
 .h207-dots{display:flex;gap:4px;margin:6px 0}.h207-dots i{flex:1;height:6px;border-radius:3px;background:#27303a}.h207-dots i.on{background:var(--c)}
 .h207-ln{line-height:1.35;overflow-wrap:anywhere}
 .h207-lab{color:#8aa4b5}
+/* my207 (Michael 28 Dec: "I can't scroll the open working bar page"): the open panel takes at most half the screen and scrolls inside */
+.h2-step.h7-open{max-height:50dvh;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y}
