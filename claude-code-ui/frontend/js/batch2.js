@@ -16,7 +16,7 @@ import { costKey, costText, saveJobText } from './my74.js';   // my74
 });
 import { timedCard, clashCard } from './my79.js';   // my79 H17 + H5
 import { filedLine } from './my93.js';   // my93 H3
-import { drawIcons, drawGroups, replyStarted, usedThisReply, wgoData } from './wgo.js';   // my138
+import { drawIcons, drawWorkers, replyStarted, usedThisReply, wgoData } from './wgo.js';   // my138, my207
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const MARK = /⟦(DONE|ERR|ASK|SHOW|MEM|WEEK|RULE|TIMED|CLASH|FILED)\|([^⟧\n]*)⟧/g;
@@ -169,10 +169,11 @@ nx.append(nxI, nxT); r3.classList.add('h178-job');
 bar.append(r3, r1, l2, nx, r2, mRow, bgRow, r4);
 let bgList = [];
 export function onBgJobs(msg) { bgList = Array.isArray(msg.jobs) ? msg.jobs : []; drawBg(); }
+const barBg = () => bgList.filter((j) => j.id !== 'alf-now');   // my207: Alf's own line shows only in the tapped panel
 function drawBg() {
-  const k = JSON.stringify(bgList); if (bgRow.dataset.k === k) return; bgRow.dataset.k = k;
+  const k = JSON.stringify(barBg()); if (bgRow.dataset.k === k) return; bgRow.dataset.k = k;
   bgRow.textContent = '';
-  for (const j of bgList.slice(0, 3)) {
+  for (const j of barBg().slice(0, 3)) {
     const l = mk('span', `h6-r2 h162-l ${j.state || 'running'}`), i = mk('span', 'h6-i'), t = mk('span', 'h6-t');
     const count = j.total ? ` ${j.n} of ${j.total}` : '';
     const now = j.now ? ` · ${j.now}` : '';
@@ -181,7 +182,7 @@ function drawBg() {
     else { i.textContent = '↻'; t.textContent = `${j.title}${count}${j.now ? ' · Now: ' + j.now : ''}`; }
     l.append(i, t); bgRow.append(l);
   }
-  bgRow.classList.toggle('hidden', !bgList.length);
+  bgRow.classList.toggle('hidden', !barBg().length);
 }
 strip.classList.add('h7-open');
 function drawTrack(n, t) {
@@ -272,7 +273,7 @@ function drawFinished() {
   drawIcons(r4);   // my138
   if (S.boxOpen) {   // my138: opened after a job: the groups, with how the last reply went
     strip.classList.remove('hidden', 'h6-shut');
-    drawGroups(strip, [{ t: 'Finished', m: took ? `took ${mmss(took)}` : '' }], turnCostText() ? `Last reply: ${turnCostText()}` : '');
+    drawWorkers(strip, { who: 'Claude (this chat)', right: 'finished', lines: [{ t: took ? `Took ${mmss(took)}` : 'Finished' }, ...(turnCostText() ? [{ lab: 'Last reply:', t: turnCostText() }] : [])] }, bgList);   // my207
   } else strip.classList.add('h6-shut');
 }
 function jobText() {   // my131
@@ -404,15 +405,17 @@ function drawStep() {
   let est = estText(hasStep ? stepData[4] : '');
   if (est.endsWith('working it out')) est = guessText(took);   // my103
   drawBar(true, hasStep, n, t, (hasStep && stepData[2]) || act, est, took);   // my89
-  // my138 (Version 2): the opened box = every group under its own icon and colour; This job first
+  // my207 (his Look C): the opened box = one card for each one working; mine first, with my steps as dots
   strip.classList.remove('hidden');
-  const j = jobText(), c = turnTools(), job = [];
-  if (j) job.push({ t: j });
-  job.push(hasStep ? { t: `Step ${n} of ${t}: ${stepData[2] || ''}`.replace(/: $/, ''), m: est.replace(/^Estimated time before I'll need you: /, '') } : { t: 'Working', m: est.replace(/^Estimated time before I'll need you: /, '') });
-  job.push({ t: live, m: plural(c.all, 'tool', 'tools') });
-  if (hasStep && stepData[3]) job.push({ t: `Next: ${stepData[3]}` });
-  const used = usedThisReply();
-  drawGroups(strip, job, `This reply: ${mmss(took)}${used ? ' · ' + used : ''}`);
+  const j = jobText(), c = turnTools(), msgs = wgoData().msgs, left = est.replace(/^Estimated time before I'll need you: /, '');
+  const lines = [];
+  if (j) lines.push({ lab: 'Job:', t: j });
+  lines.push(hasStep ? { lab: `Step ${n} of ${t}:`, t: stepData[2] || '' } : { lab: 'Working', t: '' });
+  lines.push({ lab: 'Now:', t: [act, `${mmss(took)} so far`, plural(c.all, 'tool', 'tools')].filter(Boolean).join(' · ') });
+  if (hasStep && stepData[3]) lines.push({ lab: 'Next:', t: stepData[3] });
+  if (msgs) lines.push({ lab: 'Waiting:', t: `${msgs} message${msgs === 1 ? '' : 's'} you sent while I work` });
+  void live; void usedThisReply;
+  drawWorkers(strip, { who: 'Claude (this chat)', right: /(min|sec|hour|hours)$/.test(left) ? `${left} left` : left, dots: hasStep && t <= 20 ? [n, t] : null, lines }, bgList);
   void wgoData; void bars; void sNow; void sLive; void sEst; void sNext; void stepDrawn;
 }
 every(1000, drawStep);   // my115: the one shared page timer   // my84: every second, for the ticking time (was 2 s)

@@ -116,3 +116,43 @@ export function drawGroups(box, job, reply) {
     box.append(el);
   }
 }
+
+// my207 (Michael 28 Dec 2026, his Look C on my-test/wb5d7cb0d9): the tapped working bar = one card for each one
+// working (Claude in this chat, his helpers, background jobs, other chats, Alf): who, time left, the steps as dots,
+// what now and what next. Always the bar's own 13px text, whatever the reply text size slider says.
+export const WCOL = { me: '#859eaf', helper: '#a98fb0', bg: '#86a98e', chat: '#768c9b', alf: '#bfa06c' };
+// cards: [{k, who, right, dots: [n, total] | null, lines: [{lab, t}]}]
+export function drawWorkers(box, me, bg) {
+  const d = wgoData(), cards = [];
+  if (me) cards.push({ k: 'me', ...me });
+  for (const x of d.helpers) cards.push({ k: 'helper', who: `${x.model} helper`, right: 'working', lines: [{ t: x.text }] });
+  for (const x of d.own) cards.push({ k: 'me', who: 'Claude (in the background)', right: 'working', lines: [{ t: x.text }] });
+  for (const j of bg || []) {
+    const alf = j.id === 'alf-now', st = j.state || 'running';
+    const right = st === 'done' ? 'finished' : st !== 'running' ? 'stopped' : alf ? (j.now.split(' · ')[1] || 'working') : j.total ? `${j.n} of ${j.total}` : 'working';
+    const t = alf ? j.now.split(' · ')[0] : j.now;
+    cards.push({ k: alf ? 'alf' : 'bg', who: alf ? 'Alf' : j.title, right, bad: st === 'failed' || st === 'stopped',
+      dots: !alf && j.total >= 2 && j.total <= 20 ? [j.n, j.total] : null, lines: t ? [{ t }] : [] });
+  }
+  for (const c of d.others.filter((o) => o.status === 'working')) cards.push({ k: 'chat', who: 'Claude (another chat)', right: 'working', lines: [{ t: c.name || 'Another chat' }] });
+  const key = JSON.stringify(cards);
+  if (box.dataset.k === key) return;   // redrawn only when something changed (the page timer calls this every second)
+  box.dataset.k = key; box.textContent = '';
+  for (const c of cards) {
+    const el = mk('div', 'h207-c' + (c.bad ? ' bad' : '')); el.style.setProperty('--c', WCOL[c.k]);
+    const top = mk('div', 'h207-top'); top.append(mk('span', 'h207-who', c.who), mk('span', 'h207-r', c.right || ''));
+    el.append(top);
+    if (c.dots) {
+      const ds = mk('div', 'h207-dots');
+      for (let i = 1; i <= c.dots[1]; i++) ds.append(mk('i', i <= c.dots[0] ? 'on' : ''));
+      el.append(ds);
+    }
+    for (const l of c.lines) {
+      const r = mk('div', 'h207-ln');
+      if (l.lab) r.append(mk('span', 'h207-lab', l.lab + ' '));
+      r.append(document.createTextNode(l.t));
+      el.append(r);
+    }
+    box.append(el);
+  }
+}

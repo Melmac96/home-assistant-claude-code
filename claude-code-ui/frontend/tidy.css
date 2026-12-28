@@ -184,7 +184,7 @@ body.mc-many #input-form .composer{border-color:var(--mc-target)}
 html:not(.haai-tv) .chat-scroll .h2-card,
 html:not(.haai-tv) .chat-scroll .reply-foot,
 html:not(.haai-tv) .chat-scroll .reply-chips,
-html:not(.haai-tv) .h2-step { zoom: var(--reply-ts, 1); }
+/* my207 (Michael 28 Dec): the tapped working bar panel stays the bar's own 13px size, so it no longer follows the slider */
 /* my139 (Michael 21 Nov): the typing box stays the same size whatever the text size is */
 
 /* my132: End chat on every tab, and End this chat above the typing box when only one chat is open */
@@ -383,3 +383,14 @@ body.win-empty #messages,body.win-empty #input-form,body.win-empty .h6-bar,body.
 .tidy-sheet h4.h191-h{margin:12px 0 6px}
 .tv-view .h191-rulerow{display:none!important}
 .tidy-row .h191-ic{flex:0 0 18px;width:18px;text-align:center;font-size:14px;line-height:18px}
+
+/* my207 (Michael 28 Dec 2026, his Look C): the tapped working bar = one card for each one working, steps as dots, fixed 13px */
+.h2-step.h7-open{font-size:13px!important;line-height:1.35}
+.h207-c{padding:7px 8px;border-radius:8px;background:#161c22;margin:6px 0}.h207-c:last-child{margin-bottom:4px}
+.h207-top{display:flex;justify-content:space-between;gap:8px}
+.h207-who{color:var(--c);font-weight:700}
+.h207-r{flex:none;text-align:right}
+.h207-c.bad .h207-r{color:#e87777}
+.h207-dots{display:flex;gap:4px;margin:6px 0}.h207-dots i{flex:1;height:6px;border-radius:3px;background:#27303a}.h207-dots i.on{background:var(--c)}
+.h207-ln{line-height:1.35;overflow-wrap:anywhere}
+.h207-lab{color:#8aa4b5}
