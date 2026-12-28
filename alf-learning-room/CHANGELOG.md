@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.15.8
+- When Alf answers with only a list of A/B/C choices, the list is still cut (Michael's rule), but he is now asked once more to answer in plain sentences, so the answer is no longer just 'Let me check...'.
+
 ## 0.15.5
 - Version label inside the program brought up to date (0.15.4 still reported 0.15.3).
 

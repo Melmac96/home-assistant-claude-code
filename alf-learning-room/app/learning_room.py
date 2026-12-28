@@ -52,7 +52,7 @@ MEMORY_DIR = os.path.join(DATA, "memory")
 NORMALS = os.path.join(DATA, "normals.json")   # 0.7.0: each reading's normal range for each hour of the day
 UNUSUAL = os.path.join(DATA, "unusual.json")   # 0.7.0: readings outside their normal range, and what Claude said about each
 APPS_DIR = os.path.join(DATA, "apps")   # facts from Michael's own My apps, sent in by Home Assistant every 15 min (his yes 25 Dec 2026)
-VERSION = "0.15.7"
+VERSION = "0.15.8"
 CHAT_LIMIT = 900   # 0.15.6 (his Q3 A, 27 Dec): most words a chat answer may have, so a loop can never run on
 
 AREAS = {
@@ -3875,6 +3875,21 @@ def chat_prompt(text, chat):
 
 
 
+def answer_plain(prompt, system, here):
+    """0.15.8 (Michael 28 Dec 2026, his A): the brain sometimes answers with only a list of A/B/C choices. The program
+    cuts that list (his rule), which left just an opener like 'Let me check...' (5 of 50 in the first new Brain test).
+    When the cut leaves almost nothing, the brain is asked once more to answer in plain sentences."""
+    raw = ask_alf(prompt, json_mode=False, system=system, place_now=here, limit=CHAT_LIMIT).strip()
+    cut = drop_choice_list(raw)
+    if cut != raw.strip() and len(re.sub(r"[^a-z]", "", cut.lower())) < 120:
+        again = ask_alf(prompt + "\n[Answer his question straight away in plain sentences: the real answer, no A/B/C "
+                        "choices, no 'let me check']", json_mode=False, system=system, place_now=here, limit=CHAT_LIMIT).strip()
+        if len(drop_choice_list(again)) > len(cut):
+            log("choice_list_asked_again")
+            return again
+    return raw
+
+
 def exam_answer(text):
     """0.15.0 (Michael 27 Dec 2026, his Q1 A: the weekly Brain test). One test question through the same prompt as a
     real chat, with an empty chat. Nothing is saved, nothing is offered or switched, no facts are taken from it.
@@ -3885,7 +3900,7 @@ def exam_answer(text):
     t0 = time.time()
     system, prompt, here, looked, past, books = chat_prompt(text, [{"who": "michael", "text": text, "t": stamp()}])
     try:
-        answer = clean_marks(stop_repeats(drop_choice_list(ask_alf(prompt, json_mode=False, system=system, place_now=here, limit=CHAT_LIMIT).strip())))
+        answer = clean_marks(stop_repeats(drop_choice_list(answer_plain(prompt, system, here))))
     except Exception as e:
         return {"error": "the brain did not answer: " + str(e)[:120]}
     return {"answer": answer[:2000], "seconds": round(time.time() - t0, 1), "brain": here[0], "model": here[2],
@@ -3921,7 +3936,7 @@ def chat_with_alf(text):
         return {"chat": chat[-60:]}
     system, prompt, here, looked, past, books = chat_prompt(text, chat)
     try:
-        answer = tidy_catchphrases(ask_alf(prompt, json_mode=False, system=system, place_now=here, limit=CHAT_LIMIT).strip(), last_alf_text())
+        answer = tidy_catchphrases(answer_plain(prompt, system, here), last_alf_text())
         answer = clean_marks(stop_repeats(drop_choice_list(answer)))
     except Exception as e:
         answer = "Sorry, my brain didn't answer just then. Please try again in a minute."
