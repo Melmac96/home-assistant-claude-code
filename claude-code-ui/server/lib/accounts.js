@@ -250,7 +250,7 @@ export function pickChatAccount(otherAccounts, slot = null, alone = true) {
     const stayBig = saved.find((x) => x.email === slot.account);
     if (stayBig) { log('INFO', `cache-opt: chat is ${Math.round(slot.ctx.tokens / 1000)}k tokens, stays on ${slot.account} (no cold-cache hop)`); return as(stayBig); }
   }
-  const pick = chooseFree(saved, used, on) || (slot && slot.mainFinish ? chooseAccount(saved, used, on, { allowMain: true }) : null);   // my161; my188: Main only to finish a reply part-way while he sleeps
+  const pick = chooseFree(saved, used, on) || chooseAccount(saved, used, on, { allowMain: true });   // my161; my210 (Michael 28 Dec 2026, his A): when the 2nd is out Main is used by itself (up to 50%), awake or asleep; the next message goes straight back to the 2nd once it has room
   // my188 (Michael 5 Dec 2026): nothing usable (the other 4 out, Main kept free): never stay on a used-up account. Sit on Main while waiting
   // (it does no work there), stop, and say which account is back next and when. Asleep, a job Alf Ai started by itself waits (run-query.js).
   if (!pick) {

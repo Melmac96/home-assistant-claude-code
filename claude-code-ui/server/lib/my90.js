@@ -69,8 +69,8 @@ export function setRest(email, untilMs) {
 export const asleepNow = () => getSleep()?.state === 'on';
 /** my188: the words when the other 4 are out (and Main can't or mustn't be used). */
 export function outText(saved, onMain = false) {
-  const why = onMain ? 'Main has reached 50%, its most, and your other 4 Claude accounts have run out' : 'Your other 4 Claude accounts have run out';
-  return `${why}, so I stopped. ${backText(saved)} ${asleepNow() ? 'I\'ll wait for it.' : 'If you want me to use Main now, pick Main on the Accounts page and send your message again. Otherwise send it when that account is back.'}`;
+  const why = onMain ? 'Main has reached 50%, its most, and your other Claude accounts have run out' : 'Your other Claude accounts have run out and Main is at 50% or on hold';   // my210
+  return `${why}, so I stopped. ${backText(saved)} ${asleepNow() ? 'I\'ll wait for it.' : 'Send your message again when that account is back.'}`;
 }
 export const mainEmail = () => lc(readJson('/data/haai-prefs.json')?.mainAccount || MAIN_DEFAULT);
 export const isMain = (email) => lc(email) === mainEmail();
@@ -335,9 +335,9 @@ export function checkRun(email, used, saved, busy = new Set(), rejected = false)
   const next = chooseAccount(saved, new Set([...busy, email])) || chooseAccount(saved.filter((a) => a.email !== email), new Set([email]));
   if (next) return { move: next };
   // my188: the other 4 are out. Asleep: finish this reply on Main (under 50%). Awake: stop and tell him (he decides).
-  if (!isMain(email) && asleepNow()) {
+  if (!isMain(email)) {   // my210 (Michael 28 Dec 2026, his A): awake or asleep, Main carries on (up to 50%); no waiting afterwards
     const m = chooseAccount(saved.filter((a) => isMain(a.email)), new Set(busy), null, { allowMain: true });
-    if (m) return { move: m, finishOnMain: true };
+    if (m) return { move: m };
   }
   return { stop: outText(saved, isMain(email)) };
 }
