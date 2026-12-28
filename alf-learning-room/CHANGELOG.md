@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.16.0
+- Alf sees his whole home (his Q2 A): a new "his-home" shelf with every device, its room, its parts and readings, what it works with, and every automation, script and group.
+- Lights (Michael 28 Dec 2026, his Q3 B 'all the lights' + Q4 A): when he asks Alf to switch a light, Alf asks Claude Code to check it is safe and sensible, and does it straight away after Claude's yes, without asking him. Claude's no, or no answer in 10 minutes, leaves the light as it is, and Alf says so in the chat. The never list, 'stop switching' and 'never while he is asleep' still come first, checked again at the moment of doing it. Other kinds of device still wait for his own yes.
+
 ## 0.15.8
 - When Alf answers with only a list of A/B/C choices, the list is still cut (Michael's rule), but he is now asked once more to answer in plain sentences, so the answer is no longer just 'Let me check...'.
 

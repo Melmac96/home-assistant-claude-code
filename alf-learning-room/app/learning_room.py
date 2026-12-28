@@ -52,7 +52,7 @@ MEMORY_DIR = os.path.join(DATA, "memory")
 NORMALS = os.path.join(DATA, "normals.json")   # 0.7.0: each reading's normal range for each hour of the day
 UNUSUAL = os.path.join(DATA, "unusual.json")   # 0.7.0: readings outside their normal range, and what Claude said about each
 APPS_DIR = os.path.join(DATA, "apps")   # facts from Michael's own My apps, sent in by Home Assistant every 15 min (his yes 25 Dec 2026)
-VERSION = "0.15.8"
+VERSION = "0.16.0"
 CHAT_LIMIT = 900   # 0.15.6 (his Q3 A, 27 Dec): most words a chat answer may have, so a loop can never run on
 
 AREAS = {
@@ -834,7 +834,7 @@ HOUSE = HouseHistory()
 # ---------- 0.11.0 (Michael 26 Dec 2026): library shelves, any reading, switching only after his yes ----------
 LIBRARY_DIR = os.environ.get("ALF_LIBRARY", "/config/library")   # built by Claude from public downloads (his Q1 B, Q3 B, Q3 C)
 LIBRARY_FLOOR = {"ha-docs": 0.76, "examples": 0.78, "requests": 0.70}   # spare-copy tests 26 Dec 2026: house questions scored up to 0.72, HA questions 0.79-0.87
-CHAT_SHELVES = ("ha-docs", "examples", "uk-days", "his-devices", "manuals", "lessons")   # the request examples only help the switch check, never the chat
+CHAT_SHELVES = ("ha-docs", "examples", "uk-days", "his-devices", "his-home", "manuals", "lessons")   # the request examples only help the switch check, never the chat
 LIBRARY_NAMES = {"ha-docs": "Home Assistant's own help pages (general, not his house)",
                  "examples": "Home Assistant examples from other people's setups (general, not his house)",
                  "requests": "Examples of what people say and the Home Assistant action it means (general)",
@@ -842,6 +842,7 @@ LIBRARY_NAMES = {"ha-docs": "Home Assistant's own help pages (general, not his h
                  "uk-days": "UK bank holidays (gov.uk)",
                  "ha-intents": "Home Assistant's own everyday phrases (general)",
                  "his-devices": "Every room and the devices in it, by their names in his Home Assistant",
+                 "his-home": "Every device in his home: its room, parts, readings and what it works with; every automation, script and group",   # 0.16.0 (his Q2 A)
                  "manuals": "Makers' manuals, help pages, people's tips and the phone app's buttons for his own devices",   # 0.12.1 (his Q2 A)
                  "lessons": "Claude's practice lessons: made-up Home Assistant problems and what Claude would do (general, not his house)"}   # 0.15.3
 
@@ -1029,6 +1030,12 @@ NEVER_WORDS = ["lock", "takeaway", "blocker", "money", "heat", "heating", "heate
                "power station", "anker", "main wall", "media players", "tado hub", "door", "camera", "eufy", "doorbell",
                "alarm", "sleep as android", "dehumidifier", "washing", "tumble", "dryer", "fryer", "microwave", "toaster",
                "oven", "hob", "kettle", "shield", "rs90", "remote", "watch", "pixel"]
+# 0.16.0 (Michael 28 Dec 2026, his Q3 B 'all the lights' + Q4 A 'Alf asks, Claude checks it's safe and sensible, then
+# it's done without bothering you'): for these kinds Claude Code's check takes the place of his yes. The never list,
+# 'stop switching' and 'never while he is asleep' still come first, and are checked again at the moment of doing it.
+CLAUDE_CHECKED = {"light"}
+LIGHT_ASKS = os.path.join(DATA, "light_asks.json")
+LIGHT_ASK_MINUTES = 10   # no answer from Claude in 10 minutes = left as it is
 YES = re.compile(r"^\s*(yes|yeah|yep|yup|ok|okay|go on|go ahead|do it|please do|sure|aye)\b", re.I)
 NO = re.compile(r"^\s*(no|nope|don'?t|do not|leave it|not now|stop|cancel)\b", re.I)
 
@@ -1058,6 +1065,8 @@ def gate(entity_id, name):
         pass
     if entity_id in p["allowed_alone"]:
         return "alone"
+    if domain in CLAUDE_CHECKED:
+        return "claude"   # 0.16.0 (his Q3 B + Q4 A, 28 Dec 2026): all the lights, Claude checks instead of his yes
     return "ask"
 
 
@@ -1183,6 +1192,9 @@ def answer_which(text, chat):
     o = hit[0]
     if gate(o["entity_id"], o["name"]) == "never":
         return {"who": "alf", "text": f"I'm not allowed to switch the {o['name']}, pal. It's on my never list.", "t": stamp()}
+    if gate(o["entity_id"], o["name"]) == "claude":   # 0.16.0
+        light_ask(o, text, "chat")
+        return {"who": "alf", "text": f"Righto, I'll ask Claude to check it, then I'll turn the {o['name']} {o['words']}.", "t": stamp()}
     log("switch_offered", entity_id=o["entity_id"], service=o["service"], after="which")
     return {"who": "alf", "text": f"Shall I turn the {o['name']} {o['words']}? Say yes and I'll do it.", "t": stamp(),
             "offer": dict(o, t=stamp())}
@@ -1277,6 +1289,92 @@ def answer_offer(text, chat):
     except Exception as e:
         log("verified_failed", error=str(e)[:120])
     return f"I asked Home Assistant to turn the {offer['name']} {offer['words']}. It now shows: {state}."
+
+
+def light_ask(want, said, source, why=""):
+    """0.16.0: put one light change in the queue for Claude's check (source 'chat' = Michael asked in the chat)."""
+    ask = {"id": uuid.uuid4().hex[:8], "entity_id": want["entity_id"], "name": want["name"], "service": want["service"],
+           "words": want["words"], "said": str(said)[:300], "why": str(why)[:300], "source": source, "t": stamp(),
+           "status": "waiting"}
+    with LOCK:
+        asks = load(LIGHT_ASKS, [])
+        asks.append(ask)
+        save(LIGHT_ASKS, asks[-200:])
+    log("light_asked", id=ask["id"], entity_id=ask["entity_id"], service=ask["service"], source=source)
+    return ask
+
+
+def alf_says(text):
+    """A line from Alf in the chat that is NOT a quiet message to his phone ('own' lines are)."""
+    with LOCK:
+        chat = load(CHAT, [])
+        chat.append({"who": "alf", "text": text, "t": stamp()})
+        save(CHAT, chat[-300:])
+
+
+def light_asks_waiting():
+    """The changes waiting for Claude; ones older than 10 minutes are left as they are (and he is told in the chat)."""
+    gone = []
+    with LOCK:
+        asks = load(LIGHT_ASKS, [])
+        for a in asks:
+            if a["status"] == "waiting" and now_uk() - datetime.fromisoformat(a["t"]) > timedelta(minutes=LIGHT_ASK_MINUTES):
+                a.update(status="expired", checked=stamp())
+                gone.append(a)
+        if gone:
+            save(LIGHT_ASKS, asks)
+    for a in gone:
+        log("light_expired", id=a["id"])
+        if a["source"] == "chat":
+            alf_says(f"Claude didn't get back to me in time, pal, so I've left the {a['name']} as it is.")
+    return [a for a in asks if a["status"] == "waiting"]
+
+
+def light_verdict(ask_id, ok, why):
+    """Claude Code's answer to one waiting change: yes = Alf does it now (gate checked again first), no = left alone."""
+    with LOCK:
+        asks = load(LIGHT_ASKS, [])
+        a = next((x for x in asks if x["id"] == ask_id), None)
+        if not a or a["status"] != "waiting":
+            return None
+        a.update(status="approved" if ok else "refused", claude_why=str(why).strip()[:300], checked=stamp())
+        save(LIGHT_ASKS, asks)
+    chat_line = a["source"] == "chat"
+    if not ok:
+        log("light_refused", id=a["id"], entity_id=a["entity_id"])
+        if chat_line:
+            alf_says(f"Claude said no to turning the {a['name']} {a['words']}: {a['claude_why']} So I've left it.")
+        return a
+    if gate(a["entity_id"], a["name"]) != "claude":   # never list, stop switching or asleep since it was asked
+        a["status"] = "refused"
+        a["claude_why"] = "not allowed any more (never list, switching stopped or Michael asleep)"
+        log("light_refused_gate", id=a["id"], entity_id=a["entity_id"])
+    else:
+        try:
+            act(a["entity_id"], a["service"])
+            time.sleep(3)
+            a["state"] = HA.get_state(a["entity_id"]).get("state")
+            a["status"] = "done"
+            log("switch_done", entity_id=a["entity_id"], service=a["service"], state=a["state"], checked_by="claude")
+            if chat_line:
+                try:
+                    verified_add(a, a["state"])
+                except Exception as e:
+                    log("verified_failed", error=str(e)[:120])
+        except Exception as e:
+            a["status"] = "failed"
+            log("switch_failed", entity_id=a["entity_id"], error=str(e)[:160])
+    with LOCK:
+        asks = load(LIGHT_ASKS, [])
+        for x in asks:
+            if x["id"] == a["id"]:
+                x.update(a)
+        save(LIGHT_ASKS, asks)
+    if chat_line:
+        alf_says({"done": f"Claude checked it ({a['claude_why']}), so I've turned the {a['name']} {a['words']}. It now shows: {a.get('state')}.",
+                  "failed": f"Claude said yes, but Home Assistant didn't take it. The {a['name']} hasn't changed. I've noted it for Claude.",
+                  "refused": f"I can't switch the {a['name']} now, pal: {a['claude_why']}."}[a["status"]])
+    return a
 
 
 CATCHPHRASES = ["Ha! I kill me!", "No problem!", "Hey, I'm an alien, not a miracle worker.", "Only kidding... or am I?",
@@ -3961,6 +4059,10 @@ def chat_with_alf(text):
             line["text"] = (f"I'm not allowed to switch the {want['name']}, pal. It's on my never list. "
                             "Only you can change that list, in My Alf.")
             log("switch_never", entity_id=want["entity_id"])
+        elif g == "claude":   # 0.16.0: lights go to Claude's check, not to him
+            light_ask(want, text, "chat")
+            line["text"] = (f"Righto, I'll ask Claude to check it's safe and sensible, then I'll turn the {want['name']} "
+                            f"{want['words']}. Give me a moment.")
         else:   # 'ask' (and 'alone' still asks at this first step, his Q2 A)
             line["text"] = f"Shall I turn the {want['name']} {want['words']}? Say yes and I'll do it."
             line["offer"] = dict(want, t=stamp(), said=text)
@@ -4477,6 +4579,9 @@ class Api(BaseHTTPRequestHandler):
             except OSError:
                 rows = []
             return self.reply(200, {"actions": rows[::-1]})
+        if path == "/api/light-asks":   # 0.16.0: the light changes waiting for Claude's check + the last 30
+            waiting = light_asks_waiting()
+            return self.reply(200, {"waiting": waiting, "recent": [a for a in load(LIGHT_ASKS, []) if a["status"] != "waiting"][-30:][::-1]})
         if path == "/api/unusual":
             return self.reply(200, {"items": load(UNUSUAL, [])[-100:], "normals": load(NORMALS, {}).get("made")})
         self.reply(404, {"error": "not found"})
@@ -4493,6 +4598,12 @@ class Api(BaseHTTPRequestHandler):
             if not from_claude(self.client_address[0]) or data.get("kind") not in ("evening", "remind", "friday", "lrlist"):
                 return self.reply(403, {"error": "only Claude Code can send these"})
             return self.reply(200, evening_note(data) if data["kind"] == "evening" else say_items(data))
+        m = re.fullmatch(r"/api/light-asks/([0-9a-f]{8})", path)
+        if m:   # 0.16.0: only Claude Code says yes or no to a light change
+            if not from_claude(self.client_address[0]) or not isinstance(data.get("ok"), bool):
+                return self.reply(403, {"error": "only Claude Code can answer these"})
+            out = light_verdict(m.group(1), data["ok"], data.get("why", ""))
+            return self.reply(200 if out else 404, out or {"error": "not waiting"})
         m = re.fullmatch(r"/api/unusual/([0-9a-f]{8})", path)
         if m:   # 0.7.0: Claude says what an unusual reading was (fine, or a problem to fix), with the reason
             if not from_claude(self.client_address[0]) or data.get("verdict") not in ("fine", "problem"):
