@@ -120,7 +120,7 @@ export function drawGroups(box, job, reply) {
 // my207 (Michael 28 Dec 2026, his Look C on my-test/wb5d7cb0d9): the tapped working bar = one card for each one
 // working (Claude in this chat, his helpers, background jobs, other chats, Alf): who, time left, the steps as dots,
 // what now and what next. Always the bar's own 13px text, whatever the reply text size slider says.
-export const WCOL = { me: '#859eaf', helper: '#a98fb0', bg: '#86a98e', chat: '#768c9b', alf: '#bfa06c' };
+export const WCOL = { me: '#859eaf', helper: '#a98fb0', bg: '#86a98e', chat: '#768c9b', alf: '#bfa06c', info: '#8aa4b5' };
 // cards: [{k, who, right, dots: [n, total] | null, lines: [{lab, t}]}]
 export function drawWorkers(box, me, bg) {
   const d = wgoData(), cards = [];
@@ -135,6 +135,14 @@ export function drawWorkers(box, me, bg) {
       dots: !alf && j.total >= 2 && j.total <= 20 ? [j.n, j.total] : null, lines: t ? [{ t }] : [] });
   }
   for (const c of d.others.filter((o) => o.status === 'working')) cards.push({ k: 'chat', who: 'Claude (another chat)', right: 'working', lines: [{ t: c.name || 'Another chat' }] });
+  // his Q A (28 Dec): the old panel's extra lines kept as one small card at the bottom, same style
+  const tok = (S.ctxUsage && S.ctxUsage.totalTokens) || 0, eff = effortSelect && effortSelect.value ? `${optText(effortSelect)} effort` : '';
+  const al = allowanceNow(), w = al.w || {}, p5 = pct(w.five_hour), p7 = pct(w.seven_day), em = acct.email || al.email || '';
+  const info = [{ lab: 'Model:', t: [acct.free ? '' : optText(modelSelect), eff, acct.free ? 'Free mode' : 'Paid mode'].filter(Boolean).join(' · ') }];
+  if (tok) info.push({ lab: 'Chat:', t: `${Math.min(100, Math.round(tok / 1500))}% full (moves to a new chat at 100%)` });
+  const at = [em ? em.split('@')[0] : '', p5 != null ? `5 hours ${p5}%` : '', p7 != null ? `week ${p7}%` : ''].filter(Boolean).join(' · ');
+  if (at) info.push({ lab: 'Allowance:', t: at });
+  cards.push({ k: 'info', who: 'This chat', right: S.isConnected ? 'Connected' : 'Reconnecting…', lines: info });
   const key = JSON.stringify(cards);
   if (box.dataset.k === key) return;   // redrawn only when something changed (the page timer calls this every second)
   box.dataset.k = key; box.textContent = '';
