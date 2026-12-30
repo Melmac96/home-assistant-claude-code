@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.16.2
+- Michael 30 Dec 2026 (his Q1 D): busy all day too, the same jobs as at night in small batches, about 80% of the laptop (the laptop's own cap is now 80%); fans stay on the laptop's own control by day; the heat rest applies by day too.
+- His A: stops while he chats and starts again by himself 3 minutes after his last message (was 5).
+- "What I'd do" practice cards (his Q2 B, look C): cards and Claude's marks from the Mini PC in whatido.json, shown in status; his Right/Wrong through the note mark route, kept in whatido-marks.json. Pretend only, nothing switched.
+
 ## 0.16.1
 - My Alf Chat 4 (Michael 28 Dec 2026): a quiet route for Alf's part in a group Discuss or Consensus round (his first answer, his review, or the final combined answer). Nothing is saved to his My Alf chat, and nothing is offered or switched.
 

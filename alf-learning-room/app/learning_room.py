@@ -52,7 +52,7 @@ MEMORY_DIR = os.path.join(DATA, "memory")
 NORMALS = os.path.join(DATA, "normals.json")   # 0.7.0: each reading's normal range for each hour of the day
 UNUSUAL = os.path.join(DATA, "unusual.json")   # 0.7.0: readings outside their normal range, and what Claude said about each
 APPS_DIR = os.path.join(DATA, "apps")   # facts from Michael's own My apps, sent in by Home Assistant every 15 min (his yes 25 Dec 2026)
-VERSION = "0.16.0"
+VERSION = "0.16.2"
 CHAT_LIMIT = 900   # 0.15.6 (his Q3 A, 27 Dec): most words a chat answer may have, so a loop can never run on
 
 AREAS = {
@@ -102,6 +102,11 @@ CLAUDE_HOST = "289857c9-my-claude-code-ui"
 RULES = os.environ.get("ALF_RULES", "/config/rules.json")   # extra rules Claude Code gave Alf, each with its why (private)
 CLEVER = os.environ.get("ALF_CLEVER", "/config/clever.json")   # weekly Clever test scores from the mini PC side (scores only, 0.5.2)
 BRAIN = os.environ.get("ALF_BRAIN", "/config/brain.json")   # 0.15.0: weekly Brain test scores from the Mini PC side (scores only)
+# 0.16.2 (Michael 30 Dec 2026, his Q2 B + Q1 C): "What I'd do" practice cards. The Mini PC (alf_whatido.py) writes the
+# cards and Claude's marks here; Michael's own Right/Wrong from My Alf go to WHATIDO_MARKS for the Mini PC to read.
+# Pretend only: nothing on a card is ever switched.
+WHATIDO = os.environ.get("ALF_WHATIDO", "/config/whatido.json")
+WHATIDO_MARKS = os.environ.get("ALF_WHATIDO_MARKS", "/config/whatido-marks.json")
 # 0.6.0 (Michael 26 Dec 2026, Alf's bigger memory, agreed order step 1): the laptop brain pulls new facts out of what
 # Michael says in the chat. Only on the laptop (the mini PC took 232 s for one sentence, 25 Dec). Each fact goes on his
 # "to check" list like any note Alf works out himself, so nothing reaches Alf's memory until Michael marks it right.
@@ -2791,11 +2796,11 @@ def _idle_turn():
     s, now = load(STATUS, {}), now_uk()
     _code_jobs(s, now)
     sleeping = asleep()   # 0.12.2 (his Q2 D): Sleep as Android on = go large
-    if not sleeping and BUSY_STATE["since"]:
+    if not sleeping and BUSY_STATE["since"] and BUSY_STATE["day"] is False:   # 0.16.2: only when the asleep mode ends
         BUSY_STATE["since"] = None
         laptop_power("normal")   # he is up: quiet at once
-    if time.time() - IDLE_STATE["last_job"] < (BUSY_GAP if sleeping else DAY_GAP):
-        return 10 if sleeping else 15
+    if time.time() - IDLE_STATE["last_job"] < BUSY_GAP:   # 0.16.2 (his Q1 D 30 Dec): busy by day too, same short rest
+        return 10
     s = load(STATUS, {})
     due = [j for j in [_brain_due(s, now)] if j]
     for job in ("roundup", "checks"):
@@ -2803,7 +2808,8 @@ def _idle_turn():
         if not last or now - datetime.fromisoformat(last) >= timedelta(minutes=IDLE[job]["every_min"]):
             due.append(job)
     chat = load(CHAT, [])
-    if time.time() - IDLE_STATE["chat_at"] < 300 or (chat and now - datetime.fromisoformat(chat[-1]["t"]) < timedelta(minutes=5)):
+    # His A (30 Dec 2026): stop while he chats and start again by himself 3 minutes after his last message (was 5)
+    if time.time() - IDLE_STATE["chat_at"] < 180 or (chat and now - datetime.fromisoformat(chat[-1]["t"]) < timedelta(minutes=3)):
         set_status(idle_paused="you were chatting")
         return 60
     place = brain_place()
@@ -2827,11 +2833,11 @@ def _idle_turn():
         IDLE_STATE["last_job"] = time.time()
         return 5
     if not sleeping and laptop and not on_battery and not hot and not due:
-        set_status(idle_paused=None)   # his Q3 A (27 Dec): gentle learning all day, short jobs, stops when he chats
+        set_status(idle_paused=None)   # 0.16.2 (his Q1 D 30 Dec 2026): busy all day too, about 80% of the laptop, stops when he chats
         busy_turn(place, day=True)
         IDLE_STATE["last_job"] = time.time()
-        return 15
-    if sleeping and hot:
+        return 5
+    if hot:   # 0.16.2: the heat guard rest applies by day too, now he is busy all day
         set_status(idle_paused="the laptop is hot, resting 5 minutes")
         IDLE_STATE["last_job"] = time.time()
         return 300
@@ -3314,8 +3320,11 @@ BUSY_STATE = {"turn": 0, "since": None, "brain_s": 0.0, "jobs": 0, "day": None}
 # His Q3 A (27 Dec 2026 ~01:05 UK): "All day at a gentle pace, stopping at once when you talk to him so his answers stay
 # fast". Day jobs are the short ones only (a few seconds each, so his chat never waits long behind one), a minute apart,
 # laptop at its normal speed (no busy switch). The heat guard on the laptop still keeps every part under 75% of its limit.
-DAY_JOBS = ["checks_more", "practise", "readings", "variants"]
-DAY_GAP = 60
+# 0.16.2 (Michael 30 Dec 2026, his Q1 D: "run the laptop to about 80% of its capacity all the time"): by day Alf does the
+# same busy jobs as at night (history reading included), back to back, but in small batches so a chat never waits long
+# behind one, and without the asleep switch (fans stay on the laptop's own control by day). The laptop's own cap is 80%.
+DAY_JOBS = BUSY_JOBS
+DAY_GAP = BUSY_GAP
 DAY_BATCH = 3
 
 
@@ -4486,6 +4495,17 @@ def evening_note(data):
     return {"ok": True, "said": entry}
 
 
+def whatido_cards():
+    """0.16.2: the practice cards with Michael's own marks laid over them (his marks are kept apart, so the Mini PC can
+    rewrite the cards file at any time without losing one)."""
+    d, marks = load(WHATIDO, {}), load(WHATIDO_MARKS, {})
+    for c in d.get("cards") or []:
+        mk = marks.get(c.get("id"))
+        if mk:
+            c["michael"], c["michael_at"] = mk.get("mark"), mk.get("at")
+    return d
+
+
 def status_report():
     notes = load(NOTES, [])
     questions = load(QUESTIONS, [])
@@ -4524,6 +4544,7 @@ def status_report():
         "apps": apps_progress(),
         "speed": s.get("last_speed") or {},
         "clever": load(CLEVER, {}),
+        "whatido": whatido_cards(),   # 0.16.2
         "brain": load(BRAIN, {}),   # 0.15.0: the weekly Brain scores (overall + 10 Home Assistant subjects)
         "talk": {k: v for k, v in load(TALK, {}).items() if k in ("morning_said", "nap_said", "evening_said", "nap", "last_checked", "error")},
     }
@@ -4638,6 +4659,17 @@ class Api(BaseHTTPRequestHandler):
                         return self.reply(200, u)
             return self.reply(404, {"error": "not found"})
         m = re.fullmatch(r"/api/notes/([0-9a-f]{8})", path)
+        if m and data.get("mark") in ("right", "wrong", "clear") and any(c.get("id") == m.group(1) for c in load(WHATIDO, {}).get("cards") or []):
+            # 0.16.2: his Right/Wrong on a "What I'd do" card (My Alf sends it the same way as a note mark)
+            with LOCK:
+                marks = load(WHATIDO_MARKS, {})
+                if data["mark"] == "clear":
+                    marks.pop(m.group(1), None)
+                else:
+                    marks[m.group(1)] = {"mark": data["mark"], "at": stamp()}
+                save(WHATIDO_MARKS, marks)
+            log("whatido_marked", id=m.group(1), mark=data["mark"])
+            return self.reply(200, {"id": m.group(1), "michael": marks.get(m.group(1), {}).get("mark")})
         if m and str(data.get("mark") or "").startswith("partly:"):   # My Alf sends 'partly:<his version>' until HA passes "text"
             data["text"], data["mark"] = str(data["mark"])[7:], "partly"
         if m and data.get("mark") == "partly":
