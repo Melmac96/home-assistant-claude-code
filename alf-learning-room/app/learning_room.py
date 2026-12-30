@@ -52,7 +52,7 @@ MEMORY_DIR = os.path.join(DATA, "memory")
 NORMALS = os.path.join(DATA, "normals.json")   # 0.7.0: each reading's normal range for each hour of the day
 UNUSUAL = os.path.join(DATA, "unusual.json")   # 0.7.0: readings outside their normal range, and what Claude said about each
 APPS_DIR = os.path.join(DATA, "apps")   # facts from Michael's own My apps, sent in by Home Assistant every 15 min (his yes 25 Dec 2026)
-VERSION = "0.16.2"
+VERSION = "0.16.3"
 CHAT_LIMIT = 900   # 0.15.6 (his Q3 A, 27 Dec): most words a chat answer may have, so a loop can never run on
 
 AREAS = {
@@ -103,10 +103,11 @@ RULES = os.environ.get("ALF_RULES", "/config/rules.json")   # extra rules Claude
 CLEVER = os.environ.get("ALF_CLEVER", "/config/clever.json")   # weekly Clever test scores from the mini PC side (scores only, 0.5.2)
 BRAIN = os.environ.get("ALF_BRAIN", "/config/brain.json")   # 0.15.0: weekly Brain test scores from the Mini PC side (scores only)
 # 0.16.2 (Michael 30 Dec 2026, his Q2 B + Q1 C): "What I'd do" practice cards. The Mini PC (alf_whatido.py) writes the
-# cards and Claude's marks here; Michael's own Right/Wrong from My Alf go to WHATIDO_MARKS for the Mini PC to read.
+# cards and Claude's marks here; Michael's own Right/Wrong from My Alf go to WHATIDO_MARKS (own data folder: /config is
+# read-only in here), which the Mini PC reads through GET /api/whatido-marks.
 # Pretend only: nothing on a card is ever switched.
 WHATIDO = os.environ.get("ALF_WHATIDO", "/config/whatido.json")
-WHATIDO_MARKS = os.environ.get("ALF_WHATIDO_MARKS", "/config/whatido-marks.json")
+WHATIDO_MARKS = os.path.join(DATA, "whatido-marks.json")
 # 0.6.0 (Michael 26 Dec 2026, Alf's bigger memory, agreed order step 1): the laptop brain pulls new facts out of what
 # Michael says in the chat. Only on the laptop (the mini PC took 232 s for one sentence, 25 Dec). Each fact goes on his
 # "to check" list like any note Alf works out himself, so nothing reaches Alf's memory until Michael marks it right.
@@ -4580,6 +4581,8 @@ class Api(BaseHTTPRequestHandler):
             return self.reply(200, status_report())
         if path == "/api/ladder":
             return self.reply(200, load(LADDER, []))
+        if path == "/api/whatido-marks":   # 0.16.3: Michael's own Right/Wrong on the practice cards, for the Mini PC
+            return self.reply(200, load(WHATIDO_MARKS, {}))
         if path == "/api/notes":
             return self.reply(200, load(NOTES, []))
         if path == "/api/questions":

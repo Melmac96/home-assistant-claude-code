@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.16.3
+- His card marks are kept in the add-on's own data folder (the shared folder is read-only in here) and read by the Mini PC through GET /api/whatido-marks.
+
 ## 0.16.2
 - Michael 30 Dec 2026 (his Q1 D): busy all day too, the same jobs as at night in small batches, about 80% of the laptop (the laptop's own cap is now 80%); fans stay on the laptop's own control by day; the heat rest applies by day too.
 - His A: stops while he chats and starts again by himself 3 minutes after his last message (was 5).
