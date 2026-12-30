@@ -2348,6 +2348,7 @@ def learn(kind="night", focus=None, history=None):
     open_areas = {k: v for k, v in AREAS.items() if k not in locked}
     notes = load(NOTES, [])
     questions = load(QUESTIONS, [])
+    base_n, base_q = {n.get("id") for n in notes}, {q.get("id") for q in questions}   # 30 Dec 2026: see the save below
     waiting = [q for q in questions if q["status"] == "waiting"]
     right = [n for n in notes if n["status"] == "right"]
     # Many device facts now (25 Dec 2026): his own rules always come along, plus a fresh mix from the area being learned.
@@ -2484,9 +2485,14 @@ def learn(kind="night", focus=None, history=None):
         seen.add(norm(text))
         added_questions += 1
         room -= 1
-    with LOCK:
-        save(NOTES, notes)
-        save(QUESTIONS, questions)
+    with LOCK:   # 30 Dec 2026 fix: this step thinks for minutes, so answers and marks made meanwhile (Claude, Michael) must
+        # never be overwritten by the old copy loaded at the start: re-read both lists now and only ADD the new items
+        cur_n, cur_q = load(NOTES, []), load(QUESTIONS, [])
+        have_n, have_q = {n.get("id") for n in cur_n}, {q.get("id") for q in cur_q}
+        cur_n += [n for n in notes if n.get("id") not in base_n and n.get("id") not in have_n]
+        cur_q += [q for q in questions if q.get("id") not in base_q and q.get("id") not in have_q]
+        save(NOTES, cur_n)
+        save(QUESTIONS, cur_q)
         save(HELD, held)
     secs = round(time.time() - started)
     result = f"{added_notes} notes and {added_questions} questions in {secs} seconds"

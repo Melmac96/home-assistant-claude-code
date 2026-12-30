@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.16.4
+- Fix: the learning step no longer overwrites answers and right/wrong marks made while it was thinking (it re-reads the lists and only adds its new notes and questions). This stopped answered questions coming back as repeats.
+
 ## 0.16.3
 - His card marks are kept in the add-on's own data folder (the shared folder is read-only in here) and read by the Mini PC through GET /api/whatido-marks.
 
