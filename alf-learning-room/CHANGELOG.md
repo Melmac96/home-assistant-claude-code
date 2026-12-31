@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.16.6
+- "How Alf is doing" for My Alf (Michael 31 Dec 2026, his Look D): status passes on doing.json from the Mini PC.
+
 ## 0.16.5
 - New library shelf house-rules: Michael's own rules and decisions, and Claude's notes about his home and every device. Looked up first in chats and practice.
 

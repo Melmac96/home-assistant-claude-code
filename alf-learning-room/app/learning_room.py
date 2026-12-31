@@ -107,6 +107,7 @@ BRAIN = os.environ.get("ALF_BRAIN", "/config/brain.json")   # 0.15.0: weekly Bra
 # read-only in here), which the Mini PC reads through GET /api/whatido-marks.
 # Pretend only: nothing on a card is ever switched.
 WHATIDO = os.environ.get("ALF_WHATIDO", "/config/whatido.json")
+DOING = os.environ.get("ALF_DOING", "/config/doing.json")   # 0.16.6 (Michael 31 Dec 2026, his Look D): "How Alf is doing", written by the Mini PC (alf_doing.py)
 WHATIDO_MARKS = os.path.join(DATA, "whatido-marks.json")
 # 0.6.0 (Michael 26 Dec 2026, Alf's bigger memory, agreed order step 1): the laptop brain pulls new facts out of what
 # Michael says in the chat. Only on the laptop (the mini PC took 232 s for one sentence, 25 Dec). Each fact goes on his
@@ -4553,6 +4554,7 @@ def status_report():
         "speed": s.get("last_speed") or {},
         "clever": load(CLEVER, {}),
         "whatido": whatido_cards(),   # 0.16.2
+        "doing": load(DOING, {}),   # 0.16.6: How Alf is doing (score, lessons marked strictly, tutoring, practice, road)
         "brain": load(BRAIN, {}),   # 0.15.0: the weekly Brain scores (overall + 10 Home Assistant subjects)
         "talk": {k: v for k, v in load(TALK, {}).items() if k in ("morning_said", "nap_said", "evening_said", "nap", "last_checked", "error")},
     }
