@@ -841,7 +841,7 @@ HOUSE = HouseHistory()
 # ---------- 0.11.0 (Michael 26 Dec 2026): library shelves, any reading, switching only after his yes ----------
 LIBRARY_DIR = os.environ.get("ALF_LIBRARY", "/config/library")   # built by Claude from public downloads (his Q1 B, Q3 B, Q3 C)
 LIBRARY_FLOOR = {"ha-docs": 0.76, "examples": 0.78, "requests": 0.70}   # spare-copy tests 26 Dec 2026: house questions scored up to 0.72, HA questions 0.79-0.87
-CHAT_SHELVES = ("house-rules", "ha-docs", "examples", "uk-days", "his-devices", "his-home", "manuals", "lessons")   # 0.16.5: house-rules first   # the request examples only help the switch check, never the chat
+CHAT_SHELVES = ("house-rules", "facts", "ha-docs", "examples", "uk-days", "his-devices", "his-home", "manuals", "lessons")   # 0.16.5: house-rules first   # the request examples only help the switch check, never the chat
 LIBRARY_NAMES = {"ha-docs": "Home Assistant's own help pages (general, not his house)",
                  "examples": "Home Assistant examples from other people's setups (general, not his house)",
                  "requests": "Examples of what people say and the Home Assistant action it means (general)",
@@ -851,6 +851,7 @@ LIBRARY_NAMES = {"ha-docs": "Home Assistant's own help pages (general, not his h
                  "his-devices": "Every room and the devices in it, by their names in his Home Assistant",
                  "his-home": "Every device in his home: its room, parts, readings and what it works with; every automation, script and group",   # 0.16.0 (his Q2 A)
                  "manuals": "Makers' manuals, help pages, people's tips and the phone app's buttons for his own devices",   # 0.12.1 (his Q2 A)
+                 "facts": "Checked facts about his own devices: each one checked by Claude against the maker's pages or his device notes (31 Dec 2026)",   # 0.16.7 (his Q1 A)
                  "house-rules": "Michael's own rules and decisions, and Claude's notes about his home and every device (from Claude, 31 Dec 2026)",   # 0.16.5 (his ask)
                  "lessons": "Claude's practice lessons: made-up Home Assistant problems and what Claude would do (general, not his house)"}   # 0.15.3
 

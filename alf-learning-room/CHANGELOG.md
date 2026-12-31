@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.16.7
+- New library shelf facts: checked fact cards about his own devices (RS90 remote and TV first), each checked by Claude against the maker's pages or his device notes. Looked up straight after house-rules, before the manuals (Michael 31 Dec 2026, his Q1 A). Unsure cards stay off.
+
 ## 0.16.6
 - "How Alf is doing" for My Alf (Michael 31 Dec 2026, his Look D): status passes on doing.json from the Mini PC.
 
