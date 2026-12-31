@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.16.5
+- New library shelf house-rules: Michael's own rules and decisions, and Claude's notes about his home and every device. Looked up first in chats and practice.
+
 ## 0.16.4
 - Fix: the learning step no longer overwrites answers and right/wrong marks made while it was thinking (it re-reads the lists and only adds its new notes and questions). This stopped answered questions coming back as repeats.
 
