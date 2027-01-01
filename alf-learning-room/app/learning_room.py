@@ -52,7 +52,7 @@ MEMORY_DIR = os.path.join(DATA, "memory")
 NORMALS = os.path.join(DATA, "normals.json")   # 0.7.0: each reading's normal range for each hour of the day
 UNUSUAL = os.path.join(DATA, "unusual.json")   # 0.7.0: readings outside their normal range, and what Claude said about each
 APPS_DIR = os.path.join(DATA, "apps")   # facts from Michael's own My apps, sent in by Home Assistant every 15 min (his yes 25 Dec 2026)
-VERSION = "0.16.3"
+VERSION = "0.16.8"
 CHAT_LIMIT = 900   # 0.15.6 (his Q3 A, 27 Dec): most words a chat answer may have, so a loop can never run on
 
 AREAS = {
@@ -927,7 +927,10 @@ class Library:
                 scored = sorted(((sum(a * b for a, b in zip(r, q)), i) for i, r in enumerate(rows)), reverse=True)[:limit]
                 found += [(sc, name, s["pieces"][i]) for sc, i in scored]
         found.sort(key=lambda x: -x[0])
-        return [(name, p) for sc, name, p in found if sc >= LIBRARY_FLOOR.get(name, 0.75)][:limit]
+        keep = [(name, p) for sc, name, p in found if sc >= LIBRARY_FLOOR.get(name, 0.75)]
+        # 0.16.8: checked facts really come before the manuals (his Q1 A 31 Dec 2026); by score alone a manual page
+        # at 0.826 pushed the Apple TV re-pair fact (0.813) out of the top 2 (tested 1 Jan 2027)
+        return ([x for x in keep if x[0] == "facts"] + [x for x in keep if x[0] != "facts"])[:limit]
 
 
 LIBRARY = Library()

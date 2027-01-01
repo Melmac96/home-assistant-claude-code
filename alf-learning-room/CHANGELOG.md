@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.16.8
+- Checked facts now really come first: matches from the facts shelf are put ahead of the manuals and other shelves (by score alone a manual page pushed the Apple TV re-pair fact out). VERSION constant tidied (it still said 0.16.3).
+
 ## 0.16.7
 - New library shelf facts: checked fact cards about his own devices (RS90 remote and TV first), each checked by Claude against the maker's pages or his device notes. Looked up straight after house-rules, before the manuals (Michael 31 Dec 2026, his Q1 A). Unsure cards stay off.
 
